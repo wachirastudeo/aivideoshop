@@ -102,7 +102,7 @@ export async function syncSelectedProductToVideoTab() {
 
 function bindGlobalEvents() {
   [
-    "video-style", "product-type", "presenter", "custom-presenter", "audio-mode", "voice-tone", "location", "custom-location", "product-activity",
+    "video-style", "product-type", "custom-instructions", "presenter", "custom-presenter", "audio-mode", "voice-tone", "location", "custom-location", "product-activity",
     "text-enabled", "clip-text", "promotion-text", "text-position", "camera-movement", "camera-framing", "transition",
     "image-count", "video-count", "video-duration", "flow-story-parts", "aspect-ratio", "post-action", "post-no-link",
     "post-schedule-date", "post-schedule-time", "post-schedule-interval", "post-delay-min", "post-delay-max", "image-model", "video-model", "video-ref-mode", "flow-gen-mode",
@@ -136,6 +136,7 @@ function syncFirstScenePeopleControl() {
 function fillGlobalFormFromState() {
   setValue("video-style", settings.videoStyle);
   setValue("product-type", settings.productType || "auto");
+  setValue("custom-instructions", settings.customInstructions);
   setValue("presenter", settings.presenter);
   setValue("first-scene-no-people", settings.firstSceneNoPeople);
   syncFirstScenePeopleControl();
@@ -200,6 +201,7 @@ function syncSettingsForm() {
     ...settings,
     videoStyle: selectedVideoStyle,
     productType: getValue("product-type") || "auto",
+    customInstructions: getValue("custom-instructions"),
     presenter: getValue("presenter"),
     firstSceneNoPeople: selectedVideoStyle === "fashion-selfie" ? false : getValue("first-scene-no-people"),
     customPresenter: getValue("custom-presenter"),
@@ -282,6 +284,7 @@ function normalizeProductQueue(value) {
         shopName: item.shopName || "",
         category: item.category || "",
         details: item.details || "",
+        customInstructions: item.customInstructions || "",
         structureAdvice: item.structureAdvice || "",
         promptAdvice: item.promptAdvice || "",
         imageGender: ["man", "woman", "unknown"].includes(item.imageGender) ? item.imageGender : "",
@@ -328,6 +331,7 @@ function normalizeSettings(value) {
     customLocation: value.customLocation || "",
     customPresenter: value.customPresenter || "",
     productType: PRODUCT_TYPES.some(type => type.id === value.productType) ? value.productType : "auto",
+    customInstructions: String(value.customInstructions || ""),
     productActivity: ["wear", "running", "walking", "demonstrate"].includes(value.productActivity) ? value.productActivity : "Auto",
     firstSceneNoPeople: configuredVideoStyle === "fashion-selfie" ? false : (value.firstSceneNoPeople === true || value.firstSceneNoPeople === "true"),
     pacing: value.pacing || 2,
@@ -616,6 +620,11 @@ function productMarkup(p, index) {
           <textarea class="textarea batch-highlights" rows="2" placeholder="จุดเด่นสินค้า...">${escapeHtml(p.highlights || "")}</textarea>
         </label>
 
+        <label class="field">
+          <span class="field__label">คำสั่งเพิ่มเติม (เฉพาะสินค้านี้)</span>
+          <textarea class="textarea batch-custom-instructions" rows="2" placeholder="เช่น เปิดฝาโชว์ข้างใน, ถ่ายเน้นมุมด้านข้าง...">${escapeHtml(p.customInstructions || "")}</textarea>
+        </label>
+
         <div class="prompt-grid" ${(isVideoOnly || isImageOnly) ? 'style="grid-template-columns: 1fr;"' : ''}>
           <label class="field" ${isVideoOnly ? 'style="display: none;"' : ''}>
             <span class="field__label">Prompt ภาพ</span>
@@ -736,6 +745,13 @@ function bindBatchEvents() {
     });
     item.querySelector(".batch-highlights")?.addEventListener("input", (e) => {
       p.highlights = e.target.value;
+      p.status = p.status === "idle" ? "prompt_ready" : p.status;
+      updatePrompts(item, p);
+      persistState();
+      renderCountersOnly();
+    });
+    item.querySelector(".batch-custom-instructions")?.addEventListener("input", (e) => {
+      p.customInstructions = e.target.value;
       p.status = p.status === "idle" ? "prompt_ready" : p.status;
       updatePrompts(item, p);
       persistState();

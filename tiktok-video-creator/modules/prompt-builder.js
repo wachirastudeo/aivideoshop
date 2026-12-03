@@ -180,9 +180,60 @@ const PRESENTERS = {
   cat: "A fictional adult Thai reviewer standing in full-body view modestly dressed in a complete outfit (shirt AND long pants) together with a cute cat, presenting the product in a warm indoor setting."
 };
 
-const THAI_PERSON_DIRECTION = "Natural fictional adult Thai reviewer standing in a full-length shot, modestly dressed in a complete outfit (proper top AND long pants/skirt). The product must remain rigid and static; reviewer stands next to it gently.";
-const SOURCE_FACE_EXCLUSION = "SOURCE FACE EXCLUSION: Never keep the face or hair of any person in the reference; use a new face (หน้าไม่เหมือนต้นฉบับ).";
-const THAI_HUMAN_CAST_DIRECTION = "THAI PRESENTER CAST: Use the selected fictional Thai commercial presenter. In Auto mode, include exactly one well-groomed, realistic, age-appropriate fictional adult Thai presenter.";
+const THAI_PERSON_DIRECTION = "Keep the product rigid and static while standing or presenting naturally.";
+export const SOURCE_FACE_EXCLUSION = "DIFFERENT PERSON LOCK (หน้าตาต้องต่างจากภาพต้นฉบับโดยสิ้นเชิง ห้ามคล้ายเด็ดขาด): Reference is product-only; discard any source person's face, head, and hair. Cast a 100% unrelated stranger with completely different face shape, eyes, nose, lips, jaw, and hair.";
+const DISTINCT_FEMALE_FACE_BLUEPRINTS = [
+  "oval face, almond eyes, delicate nose, sleek jet-black high ponytail",
+  "heart-shaped face, crisp double eyelids, petite nose, straight jet-black bob",
+  "round-oval face, bright dark eyes, soft lips, neat jet-black low bun",
+  "diamond-oval face, dark eyes, defined nose tip, sleek straight black hair"
+];
+const DISTINCT_MALE_FACE_BLUEPRINTS = [
+  "square-oval jaw, sharp dark eyes, straight nose, short tapered black hair",
+  "clean oval face, warm eyes, neat brows, short textured black crop",
+  "angular jaw, bright eyes, clean brows, side-parted short black hair"
+];
+
+export function buildDistinctPresenterFaceLock(productInfo = {}, settings = {}, auto = null, { isImage = false, productOnlyStill = false } = {}) {
+  const resolvedAuto = auto || resolveAutoSettings(productInfo, settings);
+  const style = resolvedAuto.videoStyle || settings?.videoStyle || "";
+  const presenter = resolvedAuto.presenter || settings?.presenter || "Auto";
+
+  if (productOnlyStill) {
+    if (["still-motion", "boxed-motion"].includes(style)) return "";
+    return "Remove any source person or face; show product only.";
+  }
+
+  if (
+    presenter === "none" ||
+    ["hands_only", "unboxing_hands", "wearable_crop", "cartoon3d", "living_product"].includes(presenter) ||
+    ["still-motion", "boxed-motion", "hands-only", "wearable-crop"].includes(style) ||
+    settings?.cameraFraming === "lower_body"
+  ) {
+    return "";
+  }
+
+  if (settings?.modelRefImage) {
+    return "SOURCE PRODUCT FACE EXCLUSION: Discard any person/face from the product photo; use ONLY the uploaded model reference face.";
+  }
+
+  if (style === "fashion-selfie") {
+    return "DIFFERENT PERSON LOCK (คนละคนกับภาพต้นฉบับโดยสิ้นเชิง): Discard the source model completely; cast an unrelated model with totally different hair and look while keeping the phone fully covering the face.";
+  }
+
+  if (["baby", "toddler", "child", "older_child"].includes(presenter) || settings?.presenter === "กรอกเอง") {
+    return SOURCE_FACE_EXCLUSION;
+  }
+
+  const productText = `${getVisualProductName(productInfo)} ${productInfo.name || ""} ${productInfo.category || ""} ${productInfo.highlights || ""}`;
+  const resolvedGender = style === "fashion-hanger-presenter"
+    ? resolveFashionHangerPresenter(productText, settings, presenter, productInfo)
+    : (presenter === "man" || settings?.presenter === "man" ? "man" : "woman");
+  const blueprints = resolvedGender === "man" ? DISTINCT_MALE_FACE_BLUEPRINTS : DISTINCT_FEMALE_FACE_BLUEPRINTS;
+  const blueprint = pickProductLocationVariant(productInfo, blueprints, "distinct-face-v1");
+  return `DIFFERENT PERSON LOCK (หน้าตาต้องต่างจากภาพต้นฉบับโดยสิ้นเชิง ห้ามคล้ายเด็ดขาด): Reference is product-only; erase any source face/hair. Cast a 100% unrelated Thai ${resolvedGender} (${blueprint})—completely different face shape, eyes, nose, lips, jaw, and hair from the reference.`;
+}
+const THAI_HUMAN_CAST_DIRECTION = "THAI PRESENTER CAST: Use one realistic, age-appropriate fictional Thai presenter.";
 const EXPLICIT_PRESENTER_GENDER_DIRECTIONS = {
   woman: "HIGHEST PRIORITY EXPLICIT PRESENTER GENDER LOCK: The user selected a woman presenter. Show exactly one fictional adult Thai woman as the on-screen presenter in every presenter scene. Never substitute a man, male model, boy, or mixed-gender cast. Do not let the product category or reference image change this selection.",
   man: "HIGHEST PRIORITY EXPLICIT PRESENTER GENDER LOCK: The user selected a man presenter. Show exactly one fictional adult Thai man as the on-screen presenter in every presenter scene. Never substitute a woman, female model, girl, or mixed-gender cast. Do not let the product category or reference image change this selection."
@@ -197,7 +248,7 @@ const KIDS_WITH_PARENT_DIRECTION = "KIDS PRODUCT SCENE WITH CHILD & PARENT SUPER
 
 const STRICT_MODEST_DRESS_CODE_MANDATE = "STRICT MODEST & APPROPRIATE DRESS CODE LOCK (ห้ามชุดสุ่มเสี่ยง/วาบหวิว): Presenters and models MUST wear clean, elegant, modest, everyday commercial attire (such as casual shirts, blouses, t-shirts, jackets, jeans, trousers, or modest knee-length skirts/dresses). STRICTLY FORBIDDEN: Do NOT generate revealing, immodest, risqué, suggestive, or provocative outfits. No deep v-necks, no exposed cleavage, no strapless tops, no crop tops showing stomach, no micro-shorts, no see-through/sheer clothing, no underwear/lingerie, and no tight/revealing swimwear. Always keep clothing respectable, professional, and 100% appropriate for commercial advertising.";
 
-const FULL_BODY_PRESENTER_DIRECTION = "STRICT FULL-BODY SHOT & DECENT MODEST DRESS CODE: Presenter MUST be shown in a full-length head-to-toe standing view with head, torso, full legs, feet, and footwear fully visible on the floor. STRICT FULL OUTFIT REQUIREMENT: Presenter MUST wear a complete, modest FULL OUTFIT with BOTH a proper top (shirt/blouse/jacket) AND proper long bottoms (trousers/jeans/long pants/knee-length skirt). FORBIDDEN (ห้ามชุดสุ่มเสี่ยง/วาบหวิว): Absolutely NO revealing, immodest, risqué, suggestive, or provocative attire. No deep v-necks, no cleavage, no strapless tops, no stomach/crop tops, no micro-shorts, no sheer/see-through clothes, no lingerie, and no tight/revealing swimwear.";
+const FULL_BODY_PRESENTER_DIRECTION = "FULL-BODY & MODEST ATTIRE: Show full head-to-toe standing view in a complete modest outfit (proper top + long pants/knee-length skirt); strictly no revealing, sheer, crop, or risqué attire.";
 const CAMERA_FRAMING_DIRECTIONS = {
   top_view: "CAMERA FRAMING & ANGLE LOCK — TOP VIEW / FLAT LAY (มุมมองด้านบน): Overhead top-down camera angle (45° to 90° overhead angle) looking directly down at the product cleanly arranged on a flat surface. The entire product must be centered in the 9:16 frame with at least 20–25% safe margin/padding around all edges. Line of sight must remain 100% open with zero foreground obstructions or passing wipes. Zero out-of-frame drift; never crop or cut off any part of the product.",
   full_body: "CAMERA FRAMING LOCK: Use a full-body shot from the top of the head to the feet. Keep the entire presenter and product visible with comfortable space around the body.",
@@ -351,7 +402,7 @@ const HANDS_DIRECTION = "NATURAL HUMAN HAND REALISM & AUTHENTIC REVIEW POSES: Re
 const HANDS_ONLY_SINGLE_HAND_DIRECTION = "SINGLE-HAND LOCK FOR HANDS-ONLY MODE: Show exactly one natural human hand and forearm from one person (specifically a slender, natural adult female hand with delicate proportions, strictly NOT oversized, NOT giant, NOT thick or bulky, accurately proportioned to the product's real-world size; never blow up or enlarge the product to match or exceed the hand) holding, supporting, or presenting the product in a realistic, comfortable pose, with exactly five correctly attached fingers. Never show a second hand, extra arm, duplicated hand, floating hand, detached hand, or any hand belonging to another person.";
 const HANDS_ONLY_GLOBAL_COUNT_LOCK = "GLOBAL SINGLE-HAND LOCK FOR THE ENTIRE HANDS-ONLY VIDEO: Across every scene and frame, show exactly one natural human hand total from one person (specifically a slender, natural adult female hand with delicate realistic proportions, never oversized, bulky, or thick). Never add a second hand, third hand, extra arm, duplicated hand, floating hand, or hand belonging to another person. If a shot would create more than one hand, remove every hand except the primary hand.";
 const HANDS_ONLY_STILL_COUNT_LOCK = "STILL IMAGE SINGLE-HAND LOCK: Show exactly one natural human hand total from one person (specifically a slender, natural adult female hand with delicate realistic proportions, never oversized or bulky), with exactly five correctly attached fingers. Never render a second hand, extra arm, duplicated hand, detached hand, or more than 5 fingers.";
-const SINGLE_PRESENTER_HAND_ANATOMY_DIRECTION = "SINGLE-PRESENTER HAND ANATOMY: The one presenter has exactly 2 arms and at most 2 hands total, one left and one right, naturally attached to the same body. Never render a third hand, duplicated hand, extra arm, detached hand, or more than 5 fingers on either hand. Hands may be naturally hidden behind the body or outside the crop, but no additional hands may appear.";
+const SINGLE_PRESENTER_HAND_ANATOMY_DIRECTION = "SINGLE-PRESENTER HAND ANATOMY: Exactly 2 arms and at most 2 hands (5 fingers each). Never render a third hand, extra arm, or duplicated/detached hands.";
 const MULTI_PERSON_HAND_ANATOMY_DIRECTION = "MULTI-PERSON HAND ANATOMY: Each human has exactly 2 arms and no more than 2 anatomically attached hands, one left and one right. Never give any person a third hand, duplicate a hand or arm, add detached or anonymous hands, or render more than 5 fingers on either hand.";
 const UNBOXING_TWO_HAND_COUNT_LOCK = "UNBOXING TWO-HAND LOCK: One person has exactly two arms and two hands: one left hand attached to the left arm and one right hand attached to the right arm. Each hand has five naturally attached fingers. Never add a third hand, duplicated limbs, detached hands, or another person. If an action needs another grip, reposition these same two hands instead of generating another hand. Keep both hands visible during opening and lifting; they may withdraw naturally after setting the product down.";
 const UNBOXING_HANDS_DIRECTION = "STRICT HANDS-ONLY UNBOXING PRESENTER MODE: First-person POV tabletop unboxing with two consistent realistic hands and forearms (specifically slender, natural adult female hands with delicate feminine proportions, strictly NOT oversized or bulky) opening the product box and revealing the exact target product inside the box. Use a stable box with an easy, already-unsealed lid. One hand steadies the box while the other opens the lid. Then grip the exact product naturally, lift it fully clear of the box, and set it down beside the open box; use both hands to support its real weight when needed. Never lift by a loose lid or fragile decoration. No face, head, torso, full body, or on-screen presenter may appear at any time. Use a clean tabletop, soft directional light, controlled reflections, and sharp readable product artwork.";
@@ -375,8 +426,8 @@ const NO_UNREQUESTED_ANIMALS_DIRECTION = "No animals unless explicitly selected.
 const PRODUCT_FIDELITY_DIRECTION = "STRICT PRODUCT FIDELITY LOCK: You MUST reproduce the product or product set EXACTLY as in the reference image. Preserve its exact shape, geometry, colors, texture, printed artwork, patterns, logos, labels, parts, visible count, and arrangement. Never redesign, warp, restyle, merge, omit, or invent pieces or decorations. If no text is visibly present on the reference product, keep its surface completely blank; if text is unclear, preserve the indistinct marks in place without guessing, sharpening, rewriting, or erasing them. Never infer text from the title or surrounding image.";
 export const VIDEO_PRODUCT_MATCH_FIRST = `PRODUCT MATCH FIRST (สินค้าในคลิปต้องเหมือนรูปต้นฉบับ 100% ทุกเฟรม ทุกซีน): only the setting, presenter and camera may change. ${PRODUCT_FIDELITY_DIRECTION}`;
 const STILL_PRODUCT_FIDELITY_DIRECTION = "STILL PRODUCT IDENTITY: Preserve its exact shape, proportions, support structure, materials, colors, patterns, visible logos, labels, and printed text from the reference image. Keep the product physically coherent and at realistic scale. Do not invent parts, remove parts, redesign it, or force a new geometry.";
-const STILL_IMAGE_VARIANT_PATTERN_LOCK = "STILL IMAGE — EXACT VARIANT & PATTERN LOCK: The uploaded reference is the exact product variant or product set to reproduce. Match every visible piece as one fixed surface map: preserve the same motif identity, count, spacing, orientation, scale, edge placement, asymmetry, color boundaries, and relationship to seams, corners, holes, and cutouts. Do not blend different variants, choose a similar pattern, complete hidden areas, mirror, simplify, or redraw the design. If any detail is unclear, keep it indistinct instead of guessing. Generate one coherent product scene/set only, preserving every included piece; change the background and lighting only.";
-const UNIVERSAL_REFERENCE_SURFACE_TRANSFER_LOCK = "HIGHEST PRIORITY — EDIT THE UPLOADED PRODUCT, DO NOT REGENERATE IT: Use a product-preserving image edit. Synthesize only the pixels outside the product boundary plus contact shadows; retain the same uploaded item. Preserve silhouette, proportions, materials, folds, seams, colors, logos, labels, and text. PATTERN FIDELITY OVERRIDES SCENE STYLING: Adapt the scene or presenter whenever pose, camera angle, lighting, or title conflicts with the reference. Keep the reference-facing angle; do not invent unseen sides. Copy each motif's outline, count, spacing, scale, orientation, and position relative to edges, seams, and cutouts. Never redraw, mirror, tile, simplify, recolor, or substitute similar artwork. Preserve unclear marks in place without guessing, sharpening, or erasing. Before output, compare motif placement, colors, logos, and shape against the reference and restore any mismatched detail.";
+const STILL_IMAGE_VARIANT_PATTERN_LOCK = "STILL IMAGE — EXACT VARIANT & PATTERN LOCK: The uploaded reference is the exact product variant or product set to reproduce. Match every visible piece as one fixed surface map: preserve the same motif identity, count, spacing, orientation, scale, edge placement, asymmetry, color boundaries, and relationship to seams, corners, holes, and cutouts. Do not blend different variants, choose a similar pattern, complete hidden areas, mirror, simplify, or redraw the design. If any detail is unclear, keep it indistinct instead of guessing. Generate one coherent product scene/set only, preserving every included piece; replace the background, lighting, and any reference person completely.";
+const UNIVERSAL_REFERENCE_SURFACE_TRANSFER_LOCK = "HIGHEST PRIORITY — EDIT THE UPLOADED PRODUCT, DO NOT REGENERATE IT: Use a product-preserving image edit. Synthesize only the pixels outside the product boundary plus contact shadows; retain the same uploaded item (product pixels only; never keep source faces/people). Preserve silhouette, proportions, materials, folds, seams, colors, logos, labels, and text. PATTERN FIDELITY OVERRIDES SCENE STYLING: Adapt the scene or presenter whenever pose, camera angle, lighting, or title conflicts with the reference. Keep the reference-facing angle; do not invent unseen sides. Copy each motif's outline, count, spacing, scale, orientation, and position relative to edges, seams, and cutouts. Never redraw, mirror, tile, simplify, recolor, or substitute similar artwork. Preserve unclear marks in place without guessing, sharpening, or erasing. Before output, compare motif placement, colors, logos, and shape against the reference and restore any mismatched detail.";
 const STILL_TEXT_INTEGRITY_DIRECTION = "STILL TEXT INTEGRITY: Preserve only text visibly printed on the product. If none is visible/readable, keep the surface blank; never infer text from the title or surrounding image.";
 const PRODUCT_TEXT_SCOPE_LOCK = "PRODUCT TEXT SCOPE: Product text only; ignore captions, prices, CTAs, badges, watermarks, UI, and background text.";
 const REFERENCE_PIXEL_ARTWORK_LOCK = "REFERENCE PIXEL ARTWORK LOCK: Preserve only the product's visible physical pattern, logo, label, color, seam, and texture. Ignore surrounding overlay text; do not invent, redraw, or infer details.";
@@ -1042,6 +1093,7 @@ export function getDefaultSettings() {
     pacing: 2,
     transition: "Auto",
     cameraFraming: "Auto",
+    customInstructions: "",
     postAction: "post",
     postRandomCaptionHook: true,
     firstSceneNoPeople: false,
@@ -1061,6 +1113,7 @@ export function getDefaultProductInfo() {
     price: "",
     currency: "THB",
     highlights: "",
+    customInstructions: "",
     targetGroup: "ทั่วไป",
     customTargetGroup: "",
     cta: "สั่งได้เลย",
@@ -1293,6 +1346,16 @@ function buildDeclaredWeightScaleDirection(productInfo = {}) {
   return `DECLARED WEIGHT SCALE: This exact variant is ${kg} kg. Match its visible bulk, packaging fill, hand grip and support to ${kg} kg. For the same product and material, a 10 kg variant must look more substantial than a 5 kg variant; do not use identical bag size or handling for both. Weight does not imply doubled length or fixed dimensions. Preserve reference proportions and use verified dimensions when available.${riceFill} ${handling}`;
 }
 
+export function buildCustomInstructionsDirection(productInfo = {}, settings = {}) {
+  const parts = [...new Set(
+    [settings?.customInstructions, productInfo?.customInstructions]
+      .map((value) => sanitizeText(value))
+      .filter(Boolean)
+  )];
+  if (!parts.length) return "";
+  return `USER ADDITIONAL INSTRUCTIONS (HIGH PRIORITY): ${parts.join(" | ")}. Follow these additional user instructions closely while preserving the exact reference product.`;
+}
+
 export function buildImagePrompt(productInfo, settings = {}) {
   productInfo = normalizeGarmentIdentity(productInfo);
   const metadataPrompt = buildImagePromptFromMetadata(productInfo, settings);
@@ -1310,10 +1373,20 @@ export function buildImagePrompt(productInfo, settings = {}) {
     nameHint += ` (CRITICAL OVERRIDE: Despite marketing words like 'Smartband', 'ECG', 'ความดันเลือด', or 'ตัวเรือนโลหะ', this physical product has NO SCREEN and NO WATCH FACE. Reproduce ONLY the screenless band and metal clasp seen in the reference image).`;
   }
 
+  const customInstructionsDirection = buildCustomInstructionsDirection(productInfo, settings);
   const referencePrompt = identityLock ? metadataPrompt.replace(identityLock, "") : metadataPrompt;
   const topScreenlessDirective = isScreenless ? SCREENLESS_TOP_PRIORITY_DIRECTIVE : "";
   const quantityDirection = "FINAL REFERENCE FIDELITY: Keep one complete reference product, natural pairs and set parts intact. No redesign or invented units. Overrides one-piece rules.";
   const auto = resolveAutoSettings(productInfo, settings);
+  const isClothingOrUnderwear = isClothingProduct(fullText) || isUnderwearOrIntimateProduct(fullText);
+  const isHandsOnlyStill = settings?.videoStyle === "hands-only" || settings?.presenter === "hands_only" || auto.presenter === "hands_only";
+  const isFashionPersonStyle = ["fashion-hanger-presenter", "fashion-selfie"].includes(auto.videoStyle);
+  const isProductOnlyStill = !isFashionPersonStyle && (
+    settings?.videoStyle === "still-motion" ||
+    settings?.videoStyle === "boxed-motion" ||
+    (!isHandsOnlyStill && settings?.flowGenMode === "combined" && (!["child", "older_child"].includes(settings?.presenter) || isClothingOrUnderwear))
+  );
+  const distinctFaceLock = buildDistinctPresenterFaceLock(productInfo, settings, auto, { isImage: true, productOnlyStill: isProductOnlyStill });
   const isMeta = settings?.generationProvider === "meta-ai";
   const metaPresenter = auto.presenter;
   const metaPersonRuleType = metaPresenter === "hands_only" || metaPresenter === "unboxing_hands" || settings?.videoStyle === "hands-only"
@@ -1324,7 +1397,7 @@ export function buildImagePrompt(productInfo, settings = {}) {
   const metaPersonRule = isMeta
     ? (metaPersonRuleType === "hands-only" ? META_HANDS_ONLY_LOCK : metaPersonRuleType === "product-only" ? META_PRODUCT_ONLY_LOCK : META_SOURCE_PERSON_REPLACEMENT)
     : "";
-  return [topScreenlessDirective, isMeta ? metaPersonRule : "", IMAGE_VISUAL_ANALYSIS_PRIORITY, nameHint, buildRetailCoffeeScaleDirection(productInfo), referencePrompt, quantityDirection, apparelDisplayDirection, buildDeclaredWeightScaleDirection(productInfo), metaPersonRule].filter(Boolean).join("\n");
+  return [topScreenlessDirective, isMeta ? metaPersonRule : "", IMAGE_VISUAL_ANALYSIS_PRIORITY, nameHint, distinctFaceLock, customInstructionsDirection, buildRetailCoffeeScaleDirection(productInfo), referencePrompt, quantityDirection, apparelDisplayDirection, buildDeclaredWeightScaleDirection(productInfo), metaPersonRule].filter(Boolean).join("\n");
 }
 
 function buildImagePromptFromMetadata(productInfo, settings = {}) {
@@ -1384,7 +1457,7 @@ function buildImagePromptFromMetadata(productInfo, settings = {}) {
     ? (productOnlyStill ? REFERENCE_COMPOSITING_DIRECTION : (handsOnly ? APPAREL_HANDS_ONLY_REFERENCE_DIRECTION : APPAREL_REFERENCE_USE_DIRECTION))
     : noPeople
       ? REFERENCE_COMPOSITING_DIRECTION
-      : "BACKGROUND-ONLY EDIT WITH NATURAL PRESENTER COMPOSITING: Keep the reference product unchanged. Replace its source background and add the selected fictional presenter in a physically natural pose without altering the product.";
+      : "PRODUCT-ONLY COMPOSITING WITH NEW PRESENTER: Keep only the reference product unchanged. Completely discard any source person, face, hair, and source background, then composite a brand-new unrelated fictional presenter in a new setting without altering the product.";
 
   const isAnimal = auto.presenter === "dog" || auto.presenter === "cat";
   const explicitlySelectedAnimal = settings?.presenter === "dog" || settings?.presenter === "cat";
@@ -1482,7 +1555,7 @@ function buildImagePromptFromMetadata(productInfo, settings = {}) {
     ? userPhrase
       ? `Visible text overlay is enabled. Place ONLY this single short Thai phrase neatly onto the image: "${userPhrase}". Render the Thai script with perfect spelling, ensuring every consonant, vowel, and tone mark (such as ไม้เอก, ไม้โท, etc.) is in the correct vertical stack and perfectly placed. Style it as ${textStyleStr}. Include 1–2 small doodles nearby (${doodles}). Do NOT add any other text, product name, price, CTA, or promotion text. Do not block important parts of the product. Position overlay at ${settings?.textPosition || "Middle"}. STRICTLY FORBIDDEN: no English text, romanized Thai, or gibberish.`
       : `Visible text overlay is enabled. Creatively add ONE short cute Thai phrase (1–5 words, naturally matching this product) as a ${textStyleStr} overlay. The chosen Thai phrase must have flawless Thai spelling and grammar, with correct vowels and tone marks properly stacked. Include 1–2 small doodles nearby (${doodles}). Do NOT add product name, price, CTA, or promotion text. Do not block important parts of the product. Position overlay at ${settings?.textPosition || "Middle"}. Text must be natural Thai — no English, no gibberish.`
-    : `${isCoffeeImageAd ? COFFEE_COMPACT_TEXT_LOCK : TEXT_FREE_DIRECTION}\nFinal check: ensure no added text or numbers exist in the output.`;
+    : "Final check: ensure no added text or numbers exist in the output.";
 
   const sceneStyle = (noPeople || handsOnly) && ["testimonial", "lifestyle", "unboxing"].includes(auto.videoStyle) && !isUnboxingHands
     ? "review"
@@ -1623,7 +1696,6 @@ function buildImagePromptFromMetadata(productInfo, settings = {}) {
     isFootwear && !shoeWearableCrop ? SHOE_STILL_PLACEMENT_DIRECTION : "",
     footwearStillCount === "pair" ? SHOE_PAIR_STILL_DIRECTION : "",
     auto.presenter && auto.presenter !== "none" && !handsOnly && !wearableCrop ? THAI_HUMAN_CAST_DIRECTION : "",
-    auto.presenter && auto.presenter !== "none" && !handsOnly && !wearableCrop && (isClothing || isWearableProduct(productText)) ? SOURCE_FACE_EXCLUSION : "",
     autoPresenterProfile,
     intro,
     hasEngravedPattern ? ENGRAVED_EMBOSSED_FIDELITY_DIRECTION : "",
@@ -2115,6 +2187,7 @@ export function buildVideoPrompt(productInfo, settings = {}) {
   productInfo = normalizeGarmentIdentity(productInfo);
   const sourceName = stripStructuralVariantCounts(compactPromptText(sanitizePolicySensitiveText(getVisualProductName(productInfo)), 180));
   const productFocus = sourceName ? `LISTED PRODUCT FOCUS: ${sourceName}. Feature and review only the listed item or set. Keep required props secondary. Never substitute an unlisted phone, bag, or other object.` : "";
+  const customInstructionsDirection = buildCustomInstructionsDirection(productInfo, settings);
   // Apply after every style builder so specialized early returns keep this rule.
   const textEnabled = settings?.textEnabled === true || settings?.textEnabled === "true";
   const requestedText = [settings?.clipText || settings?.promotionText]
@@ -2125,7 +2198,9 @@ export function buildVideoPrompt(productInfo, settings = {}) {
     : requestedText.length
       ? `The ONLY allowed added overlays are these exact strings: ${JSON.stringify([...new Set(requestedText)])}. Never expand, repeat, paraphrase, or add words, numbers, prices, or subtitles.`
       : "Allow at most ONE short Thai overlay of 1–5 words; keep the same wording throughout. No additional text, numbers, prices, CTAs, or subtitles.";
-  const selectedStyle = resolveAutoSettings(productInfo, settings).videoStyle;
+  const autoForVideo = resolveAutoSettings(productInfo, settings);
+  const selectedStyle = autoForVideo.videoStyle;
+  const distinctFaceLock = buildDistinctPresenterFaceLock(productInfo, settings, autoForVideo, { isImage: false });
   const isHangerMode = selectedStyle === "fashion-hanger-presenter";
   const isFashionSelfie = selectedStyle === "fashion-selfie";
   const isLowerBodySelfie = isFashionSelfie && settings?.cameraFraming === "lower_body";
@@ -2133,7 +2208,7 @@ export function buildVideoPrompt(productInfo, settings = {}) {
     ? "Exactly ONE sold garment on ONE hanger; no extra copies, worn copies, or additional hangers."
     : "Never duplicate the item.";
   const retailCoffeeScale = buildRetailCoffeeScaleDirection(productInfo);
-  const autoPresenter = resolveAutoSettings(productInfo, settings).presenter;
+  const autoPresenter = autoForVideo.presenter;
   const isAdultPresenterVisible = !isFootwearProduct(productInfo) &&
     !["baby", "toddler", "child", "older_child"].includes(autoPresenter) &&
     ((autoPresenter && autoPresenter !== "none" && autoPresenter !== "hands_only" && autoPresenter !== "unboxing_hands" && autoPresenter !== "wearable_crop") || (isClothingProduct(`${productInfo.name || ""} ${productInfo.category || ""}`) && autoPresenter !== "hands_only" && autoPresenter !== "unboxing_hands" && autoPresenter !== "wearable_crop"));
@@ -2141,7 +2216,9 @@ export function buildVideoPrompt(productInfo, settings = {}) {
   const apparelDisplayDirection = isClothing || isClothingProduct(sourceName) || isUnderwearOrIntimateProduct(`${sourceName} ${productInfo.name || ""} ${productInfo.category || ""}`) ? APPAREL_UNFOLDED_DISPLAY_LOCK : "";
   const modelDiffFinalCheck = isClothing && isAdultPresenterVisible
     ? " MODEL LOOK FINAL OVERRIDE: Presenter's hairstyle, hair color, and face MUST NOT match the reference image (ทรงผมต้องไม่เหมือนภาพในสินค้าเด็ดขาด สีผมก็ต้องไม่เหมือนเด็ดขาด ให้ต่างไปเลยยิ่งดี หน้าตาต่างไปไม่คล้ายเลยยิ่งดี). Use sleek high ponytail, straight bob, or hair bun with natural deep jet-black hair; strictly NO sunglasses on head."
-    : "";
+    : isAdultPresenterVisible && !settings?.modelRefImage && !["still-motion", "boxed-motion", "hands-only", "wearable-crop"].includes(selectedStyle)
+      ? " FACE OVERRIDE: Presenter must have a completely different face and hair from anyone in the reference (หน้าตาต้องต่างจากต้นฉบับโดยสิ้นเชิง)."
+      : "";
   const visualRules = `FINAL OVERRIDE: ${textRule}${apparelDisplayDirection ? `\n${apparelDisplayDirection}` : ""}${retailCoffeeScale ? `\n${retailCoffeeScale}` : ""}
 Keep original product lettering/language/layout; preserve unclear marks without guessing. Copy no catalog text. Maintain reference proportions and constant scale against hands/body/scene. Verified variant dimensions override category guesses. Close up with the camera; never enlarge the item or invent parts. ${instanceRule}${modelDiffFinalCheck} ${isFashionSelfie ? "The on-screen model stays silent; any Thai narration is off-screen voiceover only." : "Presenter delivery: speak the Thai review normally with a natural smile; do not laugh or add laughter at the end."}`;
   const duration = Number.parseInt(settings?.videoDuration, 10) || 8;
@@ -2153,7 +2230,7 @@ Keep original product lettering/language/layout; preserve unclear marks without 
       back: "Apply the thin film to the phone BACK and edges only. 0–2s: show the bare back and die-cut film on its release liner. 2–5s: peel the liner, align the camera opening and any logo cutout visible in the references, and place the film on the back. 5–8s: press from the center outward with a soft squeegee and smooth the edges. 8–10s: hands leave the frame; hold on the FINISHED protected back, fully attached and free of visible bubbles. Never place film on the front screen.",
       lens: "Apply the lens protectors to the phone CAMERA LENSES only. 0–2s: show the clean, bare camera lenses and the exact protector pieces. 2–5s: peel the backing from one protector and align it precisely over its matching lens. 5–8s: press each visible protector into place with real finger contact, without covering the flash. 8–10s: hands leave the frame; hold on the FINISHED camera module with protectors installed and aligned. Never cover the front screen or whole phone back."
     }[phoneFilmType];
-    return `META PHONE FILM INSTALLATION: Generate an actual 10-second vertical 9:16 photorealistic video using the exact uploaded product references. ${installation} Show the same phone, product pieces, hands, and work surface throughout. Show real peeling, alignment, contact, and smoothing; do not substitute a rigid phone case, float the film, skip the installation with a jump cut, invent cutouts, or spend the clip displaying packaging. No added text or unsupported claims. Preserve exact product and phone colors. Output the video file, not a written description.${productFocus ? `\n${productFocus}` : ""}\n${PRODUCT_COLOR_BACKGROUND_SEPARATION_LOCK}`;
+    return `META PHONE FILM INSTALLATION: Generate an actual 10-second vertical 9:16 photorealistic video using the exact uploaded product references. ${installation} Show the same phone, product pieces, hands, and work surface throughout. Show real peeling, alignment, contact, and smoothing; do not substitute a rigid phone case, float the film, skip the installation with a jump cut, invent cutouts, or spend the clip displaying packaging. No added text or unsupported claims. Preserve exact product and phone colors. Output the video file, not a written description.${productFocus ? `\n${productFocus}` : ""}${customInstructionsDirection ? `\n${customInstructionsDirection}` : ""}\n${PRODUCT_COLOR_BACKGROUND_SEPARATION_LOCK}`;
   }
   const omniMultiShot = !isMeta && settings?.videoModel === "omni-flash" && duration === 10;
   const metaMultiScene = isMeta && settings?.metaMultiScene !== false;
@@ -2210,7 +2287,7 @@ SPOKEN CONTENT: Never mention price, cost, currency, discounts, sales, or price 
 ${isMeta ? META_THAI_VOICE_DIRECTION : THAI_VOICE_DIRECTION}${spokenTypeRule ? `\n${spokenTypeRule}` : ""}
 SPEECH TIMING: Plan one complete Thai thought, at most ${isMeta ? 18 : syllableBudget} spoken syllables total. Start by 0.5s; finish every sentence by ${isMeta ? 8 : speechEnd}s. Shorten details; never speed up, trail off, or start unfinished sentences. SINGLE AUDIO TAKE: Speak one sentence once across the whole clip. Scene cuts change visuals only; never restart narration, repeat words/phrases, echo, stutter, or repeat the hook or product type. After the sentence ends, stay silent. Final 1s: silent steady product view. Overrides scene narration; music-only clips remain without speech.${continuousSpeechRule}`;
   // Video models weight the opening lines most, so product identity leads the prompt.
-  const leadRules = `${VIDEO_PRODUCT_MATCH_FIRST}\n${audioRules}`;
+  const leadRules = [VIDEO_PRODUCT_MATCH_FIRST, audioRules, distinctFaceLock, customInstructionsDirection].filter(Boolean).join("\n");
   const firstLineEnd = prompt.indexOf("\n");
   if (firstLineEnd < 0) return `${prompt}\n${leadRules}`;
   return `${prompt.slice(0, firstLineEnd)}\n${leadRules}${prompt.slice(firstLineEnd)}`;
@@ -2381,7 +2458,6 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
     REFERENCE_BRAND_ONLY_LOCK,
     FICTIONAL_CAST_DIRECTION,
     auto.presenter && auto.presenter !== "none" && !handsOnly && !wearableCrop ? THAI_HUMAN_CAST_DIRECTION : "",
-    auto.presenter && auto.presenter !== "none" && !handsOnly && !wearableCrop && (isClothing || isWearable) ? SOURCE_FACE_EXCLUSION : "",
     autoPresenterProfile,
     isClothing && !wearableCrop && !isChildPresenter && !handsOnly ? (isPlusSizeApparelProduct(productInfo) || isPlusSizeApparelProduct(productText) ? APPAREL_PLUS_SIZE_MODEL_DIRECTION : APPAREL_FICTIONAL_MODEL_DIRECTION) : "",
     (isPlusSizeApparelProduct(productInfo) || isPlusSizeApparelProduct(productText)) && auto.presenter && auto.presenter !== "none" && !handsOnly && !wearableCrop ? PLUS_SIZE_MODEL_MANDATE : "",
