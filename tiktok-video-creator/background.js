@@ -430,21 +430,44 @@ async function findFlowGeneratedMedia(payload, sender) {
   if (!tabId) return { found: false };
   await ensureDebuggerAttached(tabId);
 
-  // Flow often creates the video tile before it exposes the thumbnail in the
-  // page DOM. Moving over the AX thumbnail reveals the tile media/control
-  // subtree; the next content-script polling pass can then read the result.
-  // Do not return the poster as a video URL here.
+  // A finished Flow video tile shows only a thumbnail; its <video> element
+  // exists only while the pointer is over the tile. Hover each thumbnail and
+  // read the video source in the same call, before anything moves the pointer
+  // away. Skip tiles that were already there before this generation.
   if (payload?.phase === "video") {
     try {
+      const exclude = new Set((payload.excludeUrls || []).map(url => String(url).split(/[?#]/)[0]));
+      const readAtPoint = async (x, y, what) => {
+        const evaluated = await chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", {
+          returnByValue: true,
+          expression: `(() => {
+            const tile = document.elementFromPoint(${x}, ${y})?.closest('flow-video-tile');
+            if (!tile) return '';
+            if (${JSON.stringify(what)} === 'thumb') return tile.querySelector('img')?.src || '';
+            const video = tile.querySelector('video');
+            return video?.currentSrc || video?.src || video?.querySelector('source')?.src || '';
+          })()`
+        }).catch(() => null);
+        return String(evaluated?.result?.value || "");
+      };
       const axNodes = await getFlowAXTree(tabId);
-      const thumbnail = axNodes.find(node => /generated\s+video\s+thumbnail/i.test(axText(node)));
-      if (thumbnail) {
+      const thumbnails = axNodes.filter(node => /generated\s+video\s+thumbnail/i.test(axText(node)));
+      for (const thumbnail of thumbnails) {
         const { x, y } = await getAXNodeCenter(tabId, thumbnail);
+        const thumbnailUrl = await readAtPoint(x, y, "thumb");
+        if (thumbnailUrl && exclude.has(thumbnailUrl.split(/[?#]/)[0])) continue;
         await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", {
           type: "mouseMoved", x, y, button: "none"
         });
-        return { found: false, revealedVideoTile: true };
+        for (let i = 0; i < 10; i += 1) {
+          await new Promise(resolve => setTimeout(resolve, 300));
+          const videoUrl = await readAtPoint(x, y, "video");
+          if (/^https:/i.test(videoUrl) && !exclude.has(videoUrl.split(/[?#]/)[0])) {
+            return { found: true, mediaUrl: videoUrl, key: `cdp:${videoUrl}`, thumbnailUrl };
+          }
+        }
       }
+      if (thumbnails.length) return { found: false, revealedVideoTile: true };
     } catch (error) {
       console.warn("[Background] Unable to reveal Flow video thumbnail:", error?.message || error);
     }

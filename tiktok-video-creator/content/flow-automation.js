@@ -3212,9 +3212,10 @@ async function waitForResult(phase, options = {}) {
         // back to the legacy page-DOM cards.
         const cdpResult = await chrome.runtime.sendMessage({
             type: "FLOW_FIND_GENERATED_MEDIA",
-            payload: { phase }
+            payload: { phase, excludeUrls: [...preGenMediaKeys].filter(key => /^https:/i.test(key)) }
         }).catch(() => null);
-        if (cdpResult?.found && cdpResult.mediaUrl) {
+        const cdpIsOldMedia = phase === "video" && (isPreGenerationMediaKey(cdpResult?.mediaUrl) || isPreGenerationMediaKey(cdpResult?.thumbnailUrl));
+        if (cdpResult?.found && cdpResult.mediaUrl && !cdpIsOldMedia) {
             log("✅ พบ URL ผลลัพธ์จาก Flow ผ่าน accessibility/CDP bridge");
             return { tileId: cdpResult.key, mediaUrl: cdpResult.mediaUrl, key: cdpResult.key };
         }
