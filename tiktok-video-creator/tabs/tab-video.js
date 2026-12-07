@@ -5,6 +5,7 @@ import {
   HIDDEN_VIDEO_STYLE_IDS,
   buildImagePrompt,
   buildVideoPrompt,
+  buildDistinctPresenterFaceLock,
   getDefaultSettings,
   resolveProductUrl,
   buildCaption,
@@ -974,6 +975,12 @@ async function processQueue() {
         const flowOptions = buildFlowOptions(product);
         if (product.approvedImage) {
           flowOptions.imageUrls = [product.approvedImage];
+        } else if (flowOptions.generationProvider !== "meta-ai" && flowOptions.videoRefMode === "frames"
+          && buildDistinctPresenterFaceLock(product, getVideoPromptSettings())) {
+          // A listing photo used as the start frame carries over its person, pose and place.
+          // Use it only as an ingredient so Flow can cast a new presenter in a new scene.
+          flowOptions.videoRefMode = "ingredients";
+          helpers.logActivity?.(`สินค้า ${i + 1}: ใช้รูปต้นฉบับเป็น Ingredients เพื่อสร้างคนใหม่ ท่าใหม่ สถานที่ใหม่ (ไม่ใช้เป็นเฟรมแรก)`, "info");
         }
         
         result = await openGoogleFlowWithLoginResume("video", vidPrompt, referenceImage, flowOptions, product, i);
