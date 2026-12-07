@@ -605,8 +605,11 @@ export function isPlusSizeApparelProduct(textOrProduct = "") {
   if (isFurnitureProduct(clean)) {
     return false;
   }
-  const hasPlusSizeWord = /(?:สาวอวบ|คนอ้วน|คนตัวใหญ่|คนเจ้าเนื้อ|เจ้าเนื้อ|หุ่นอวบ|คนอวบ|อวบอั๋น|ไซส์ใหญ่|ไซส์จัมโบ้|จัมโบ้|บิ๊กไซส์|บิ๊กไซต์|บิ้กไซส์|บิ๊ก\s*ไซส์|ไซส์บิ๊ก|ไซส์พิเศษ|ขนาดใหญ่พิเศษ|พลัสไซส์|plus\s*size|plussize|big\s*size|bigsize|curvy(?:\s*(?:girl|woman|model|figure))?|chubby(?:\s*(?:girl|woman|model|figure))?|plump|overweight|\b(?:2|3|4|5|6|7|8|9|10)\s*xl\b|\b(?:xxl|xxxl|xxxxl|xxxxxl)\b|(?:อก|รอบอก|bust|chest)\s*(?:4[2-9]|[5-9]\d|1\d\d)|(?:เอว|รอบเอว|waist)\s*(?:3[6-9]|[4-9]\d|1\d\d)|(?:น้ำหนัก|หนัก|weight)\s*(?:[7-9]\d|1\d\d)\s*(?:kg|กก|กิโล))/iu.test(clean);
-  if (!hasPlusSizeWord) return false;
+  const hasPlusSizeWord = /(?:สาวอวบ|คนอ้วน|คนตัวใหญ่|คนเจ้าเนื้อ|เจ้าเนื้อ|หุ่นอวบ|คนอวบ|อวบอั๋น|ไซส์ใหญ่|ไซส์จัมโบ้|จัมโบ้|บิ๊กไซส์|บิ๊กไซต์|บิ้กไซส์|บิ๊ก\s*ไซส์|ไซส์บิ๊ก|ไซส์พิเศษ|ขนาดใหญ่พิเศษ|พลัสไซส์|plus\s*size|plussize|big\s*size|bigsize|curvy(?:\s*(?:girl|woman|model|figure))?|chubby(?:\s*(?:girl|woman|model|figure))?|plump|overweight|(?:น้ำหนัก|หนัก|weight)\s*(?:[7-9]\d|1\d\d)\s*(?:kg|กก|กิโล))/iu.test(clean);
+  // A normal size range (S/M/L ... XXL) or a loose/oversized cut is not a plus-size product.
+  const hasStandardSizeRange = /(?:^|[\s,/(\[-])(?:xs|s|m|l)(?=[\s,/)\]-]|$)|free\s*size|freesize|ฟรีไซส์|over\s*size|oversize|โอเวอร์ไซ[ซส]์|ทรงหลวม/iu.test(clean);
+  const hasPlusSizeToken = !hasStandardSizeRange && /(?:\b(?:4|5|6|7|8|9|10)\s*xl\b|\b(?:xxxxl|xxxxxl)\b|(?:อก|รอบอก|bust|chest)\s*(?:4[8-9]|[5-9]\d|1\d\d)|(?:เอว|รอบเอว|waist)\s*(?:4[0-9]|[5-9]\d|1\d\d))/iu.test(clean);
+  if (!hasPlusSizeWord && !hasPlusSizeToken) return false;
   return isClothingProduct(clean) || isUnderwearOrIntimateProduct(clean) || /(เสื้อ|กางเกง|กระโปรง|เดรส|จั๊มสูท|ชุด|ผ้า|แฟชั่น|shirt|pants|skirt|dress|clothes|apparel|clothing|outfit|wear)/i.test(clean);
 }
 

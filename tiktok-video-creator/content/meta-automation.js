@@ -202,7 +202,7 @@
     const multiScene = !/META 10-SECOND SINGLE-SCENE(?: FASHION (?:SELFIE|LOWER-BODY))? PLAN:/.test(prompt);
     const phoneFilmInstallation = kind === 'video' && /META PHONE FILM INSTALLATION:/.test(prompt);
     const isFashionSelfie = /FASHION SELFIE MODE/i.test(prompt);
-    const isPlusSize = /(?:สาวอวบ|คนอ้วน|คนตัวใหญ่|คนเจ้าเนื้อ|เจ้าเนื้อ|ไซส์ใหญ่|ไซส์จัมโบ้|จัมโบ้|บิ๊กไซส์|plus[\s-]*size|plussize|big\s*size|curvy|chubby|\b(?:2|3|4|5|6|7|8|9|10)\s*xl\b|\bxxl\b|\bxxxl\b|\bxxxxl\b)/i.test(prompt);
+    const isPlusSize = /(?:สาวอวบ|คนอ้วน|คนตัวใหญ่|คนเจ้าเนื้อ|เจ้าเนื้อ|ไซส์ใหญ่|ไซส์จัมโบ้|จัมโบ้|บิ๊กไซส์|plus[\s-]*size|plussize|big\s*size|chubby)/i.test(prompt);
     const selfieIdentity = isPlusSize ? 'hairstyle, hair color, and underlying facial identity' : 'hairstyle, hair color, body appearance, and underlying facial identity';
     const selfieModel = /fictional (?:plus-size )?adult Thai male fashion model/i.test(prompt) ? 'Thai male fashion model' : 'Thai female fashion model';
     const selfieHair = 'THAI MODEL STYLING: Use a beautiful fictional adult Thai fashion model with a fresh, naturally radiant look, soft clean makeup, healthy realistic skin texture, and elegant everyday styling. Keep the face covered by the selfie phone. Use natural dark jet-black hair in a hairstyle clearly different from the reference person. No blonde, golden, honey-blonde, bleached, or brightly dyed hair.';
