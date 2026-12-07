@@ -3332,6 +3332,13 @@ async function waitForResult(phase, options = {}) {
         log(`รอผลลัพธ์ที่สร้างเสร็จ... (~${rem}s)`);
         await sleep(1000);
     }
+    // Last look before giving up: a finished result may be there even though
+    // polling missed it. Return it so the caller downloads it and stops.
+    const lateResult = findReadyGeneratedResult(phase);
+    if (lateResult) {
+        log("✅ พบผลลัพธ์ที่เสร็จแล้วตอนหมดเวลา — ใช้ผลนี้ ไม่สร้างใหม่");
+        return lateResult;
+    }
     throw new Error(phase === "image"
         ? "รอผลลัพธ์ภาพจาก Google Flow หมดเวลา หรือไม่พบ media tile ใหม่"
         : "รอผลลัพธ์วิดีโอจาก Google Flow หมดเวลา หรือไม่พบ media tile ใหม่");

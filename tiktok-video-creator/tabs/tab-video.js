@@ -22,12 +22,12 @@ import { normalizePostDelay, postDelayMs } from "../modules/post-delay.js";
 
 const MOODS = ["Auto", "สดใส", "หรูหรา", "น่ารัก", "Professional", "Trendy", "มินิมัล", "Dark & Moody"];
 const RUNNING_STATUSES = new Set(["image_generating", "video_generating", "flow1", "flow2"]);
-const QUEUE_MAX_ATTEMPTS = 2;
+const QUEUE_MAX_ATTEMPTS = 1;           // ไม่เริ่มสินค้าที่ Failed ใหม่ทั้งรายการ (Flow กด Retry บนการ์ดให้แล้ว 1 ครั้ง)
 const POST_RETRY_ATTEMPTS = 2;
 const POST_RETRY_DELAY_MS = 60000;
 const FLOW_LOGIN_RETRY_MS = 5000;
 const FLOW_TIMEOUT_RELOAD_WAIT_MS = 15000; // รอหลัง reload flow ก่อน retry
-const FLOW_TIMEOUT_MAX_RETRY = 2;          // จำนวนครั้งสูงสุดที่จะ retry เมื่อ timeout
+const FLOW_TIMEOUT_MAX_RETRY = 0;          // ไม่ reload แล้วสร้างใหม่เมื่อ timeout
 
 let helpers = {};
 let settings = getDefaultSettings();
@@ -1116,7 +1116,7 @@ async function processQueue() {
       helpers.logActivity?.(
         willRetry
           ? `สินค้า ${i + 1} ล้มเหลวรอบแรก: ${err.message} — เก็บไว้ลองใหม่ในรอบ Retry`
-          : `สินค้า ${i + 1} ยังล้มเหลวหลัง Retry: ${err.message}`,
+          : `สินค้า ${i + 1} ล้มเหลว: ${err.message}`,
         willRetry ? "warning" : "error"
       );
     }
