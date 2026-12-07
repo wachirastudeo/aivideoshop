@@ -181,7 +181,7 @@ const PRESENTERS = {
 };
 
 const THAI_PERSON_DIRECTION = "Keep the product rigid and static while standing or presenting naturally.";
-export const SOURCE_FACE_EXCLUSION = "DIFFERENT PERSON LOCK (หน้าตาต้องต่างจากภาพต้นฉบับโดยสิ้นเชิง ห้ามคล้ายเด็ดขาด): Reference is product-only; discard any source person's face, head, and hair. Cast a 100% unrelated stranger with completely different face shape, eyes, nose, lips, jaw, and hair.";
+export const SOURCE_FACE_EXCLUSION = "DIFFERENT PERSON LOCK (หน้าตาต้องต่างจากภาพต้นฉบับโดยสิ้นเชิง ห้ามคล้ายเด็ดขาด): Take only the product from the reference. Cast an unrelated person with a different face and hair, in a new pose, camera angle, and location (ท่าใหม่ สถานที่ใหม่)—never the reference person, pose, or background.";
 const DISTINCT_FEMALE_FACE_BLUEPRINTS = [
   "oval face, almond eyes, delicate nose, sleek jet-black high ponytail",
   "heart-shaped face, crisp double eyelids, petite nose, straight jet-black bob",
@@ -218,7 +218,7 @@ export function buildDistinctPresenterFaceLock(productInfo = {}, settings = {}, 
   }
 
   if (style === "fashion-selfie") {
-    return "DIFFERENT PERSON LOCK (คนละคนกับภาพต้นฉบับโดยสิ้นเชิง): Discard the source model completely; cast an unrelated model with totally different hair and look while keeping the phone fully covering the face.";
+    return "DIFFERENT PERSON LOCK (คนละคนกับภาพต้นฉบับโดยสิ้นเชิง): Discard the source model completely; cast an unrelated model with totally different hair and look while keeping the phone fully covering the face, in a new location.";
   }
 
   if (["baby", "toddler", "child", "older_child"].includes(presenter) || settings?.presenter === "กรอกเอง") {
@@ -231,7 +231,7 @@ export function buildDistinctPresenterFaceLock(productInfo = {}, settings = {}, 
     : (presenter === "man" || settings?.presenter === "man" ? "man" : "woman");
   const blueprints = resolvedGender === "man" ? DISTINCT_MALE_FACE_BLUEPRINTS : DISTINCT_FEMALE_FACE_BLUEPRINTS;
   const blueprint = pickProductLocationVariant(productInfo, blueprints, "distinct-face-v1");
-  return `DIFFERENT PERSON LOCK (หน้าตาต้องต่างจากภาพต้นฉบับโดยสิ้นเชิง ห้ามคล้ายเด็ดขาด): Reference is product-only; erase any source face/hair. Cast a 100% unrelated Thai ${resolvedGender} (${blueprint})—completely different face shape, eyes, nose, lips, jaw, and hair from the reference.`;
+  return `DIFFERENT PERSON LOCK (หน้าตาต้องต่างจากภาพต้นฉบับโดยสิ้นเชิง ห้ามคล้ายเด็ดขาด): Take only the product from the reference. Cast an unrelated Thai ${resolvedGender} (${blueprint}) with a different face and hair, in a new pose, camera angle, and location (ท่าใหม่ สถานที่ใหม่)—never the reference person, pose, or background.`;
 }
 const THAI_HUMAN_CAST_DIRECTION = "THAI PRESENTER CAST: Use one realistic, age-appropriate fictional Thai presenter.";
 const EXPLICIT_PRESENTER_GENDER_DIRECTIONS = {
@@ -427,7 +427,7 @@ const PRODUCT_FIDELITY_DIRECTION = "STRICT PRODUCT FIDELITY LOCK: You MUST repro
 export const VIDEO_PRODUCT_MATCH_FIRST = `PRODUCT MATCH FIRST (สินค้าในคลิปต้องเหมือนรูปต้นฉบับ 100% ทุกเฟรม ทุกซีน): only the setting, presenter and camera may change. ${PRODUCT_FIDELITY_DIRECTION}`;
 const STILL_PRODUCT_FIDELITY_DIRECTION = "STILL PRODUCT IDENTITY: Preserve its exact shape, proportions, support structure, materials, colors, patterns, visible logos, labels, and printed text from the reference image. Keep the product physically coherent and at realistic scale. Do not invent parts, remove parts, redesign it, or force a new geometry.";
 const STILL_IMAGE_VARIANT_PATTERN_LOCK = "STILL IMAGE — EXACT VARIANT & PATTERN LOCK: The uploaded reference is the exact product variant or product set to reproduce. Match every visible piece as one fixed surface map: preserve the same motif identity, count, spacing, orientation, scale, edge placement, asymmetry, color boundaries, and relationship to seams, corners, holes, and cutouts. Do not blend different variants, choose a similar pattern, complete hidden areas, mirror, simplify, or redraw the design. If any detail is unclear, keep it indistinct instead of guessing. Generate one coherent product scene/set only, preserving every included piece; replace the background, lighting, and any reference person completely.";
-const UNIVERSAL_REFERENCE_SURFACE_TRANSFER_LOCK = "HIGHEST PRIORITY — EDIT THE UPLOADED PRODUCT, DO NOT REGENERATE IT: Use a product-preserving image edit. Synthesize only the pixels outside the product boundary plus contact shadows; retain the same uploaded item (product pixels only; never keep source faces/people). Preserve silhouette, proportions, materials, folds, seams, colors, logos, labels, and text. PATTERN FIDELITY OVERRIDES SCENE STYLING: Adapt the scene or presenter whenever pose, camera angle, lighting, or title conflicts with the reference. Keep the reference-facing angle; do not invent unseen sides. Copy each motif's outline, count, spacing, scale, orientation, and position relative to edges, seams, and cutouts. Never redraw, mirror, tile, simplify, recolor, or substitute similar artwork. Preserve unclear marks in place without guessing, sharpening, or erasing. Before output, compare motif placement, colors, logos, and shape against the reference and restore any mismatched detail.";
+const UNIVERSAL_REFERENCE_SURFACE_TRANSFER_LOCK = "HIGHEST PRIORITY — EDIT THE UPLOADED PRODUCT, DO NOT REGENERATE IT: Use a product-preserving image edit. Synthesize only the pixels outside the product boundary plus contact shadows; retain the same uploaded item (product pixels only; never keep source faces/people). Preserve silhouette, proportions, materials, folds, seams, colors, logos, labels, and text. PATTERN FIDELITY OVERRIDES SCENE STYLING: Adapt the scene or presenter whenever pose, camera angle, lighting, or title conflicts with the reference. Keep the reference-facing product side, no invented sides; pose and scene may change. Copy each motif's outline, count, spacing, scale, orientation, and position relative to edges, seams, and cutouts. Never redraw, mirror, tile, simplify, recolor, or substitute similar artwork. Preserve unclear marks in place without guessing, sharpening, or erasing. Before output, compare motif placement, colors, logos, and shape against the reference and restore any mismatched detail.";
 const STILL_TEXT_INTEGRITY_DIRECTION = "STILL TEXT INTEGRITY: Preserve only text visibly printed on the product. If none is visible/readable, keep the surface blank; never infer text from the title or surrounding image.";
 const PRODUCT_TEXT_SCOPE_LOCK = "PRODUCT TEXT SCOPE: Product text only; ignore captions, prices, CTAs, badges, watermarks, UI, and background text.";
 const REFERENCE_PIXEL_ARTWORK_LOCK = "REFERENCE PIXEL ARTWORK LOCK: Preserve only the product's visible physical pattern, logo, label, color, seam, and texture. Ignore surrounding overlay text; do not invent, redraw, or infer details.";
