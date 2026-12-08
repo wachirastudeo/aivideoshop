@@ -15,12 +15,27 @@
 
   function parseSalesNumber(salesText) {
     if (!salesText) return 0;
-    const clean = salesText.toLowerCase().replace(/ขายแล้ว|ขายได้|sold|ชิ้น/gi, "").replace(/[^\d.k+]/g, "").trim();
-    if (clean.includes("k")) {
-      const num = parseFloat(clean.replace("k", "")) || 0;
-      return Math.round(num * 1000);
-    }
-    return parseInt(clean, 10) || 0;
+    // ตัด comma คั่นหลักพัน แล้วจับ "เลขตัวแรก + หน่วย" (พัน/หมื่น/แสน/ล้าน/k/m)
+    // ห้ามรวมเลขทั้งก้อน เพราะข้อความอาจติดราคา/คอมมาด้วย
+    const t = salesText.toLowerCase().replace(/,/g, "");
+    const m = t.match(/(\d+(?:\.\d+)?)\s*(พัน|หมื่น|แสน|ล้าน|k|m)?/);
+    if (!m) return 0;
+    const num = parseFloat(m[1]) || 0;
+    const mult = { "พัน": 1e3, "หมื่น": 1e4, "แสน": 1e5, "ล้าน": 1e6, k: 1e3, m: 1e6 }[m[2] || ""] || 1;
+    return Math.round(num * mult);
+  }
+
+  // หาเฉพาะชิปยอดขาย (กันไม่ให้คว้า div แม่ที่รวมราคา/คอม%) — ใช้ร่วมกันทั้งตอนกรองและ scrape
+  function findCardSalesText(card) {
+    const el = [...(card?.querySelectorAll("span, div, p") || [])].find((node) => {
+      const txt = (node.textContent || "").trim();
+      return (txt.includes("ขายแล้ว") || txt.includes("ขายได้") || txt.toLowerCase().includes("sold")) &&
+             txt.length < 40 &&
+             !txt.includes("฿") &&
+             !txt.includes("อัตราค่าคอมมิชชัน") &&
+             !txt.includes("เอา ลิงก์");
+    });
+    return el ? el.textContent.trim() : "";
   }
 
   function log(msg) {
@@ -257,18 +272,7 @@
     const commRate = ((card.querySelector(".commRate")?.textContent || "").match(/(\d+(?:\.\d+)?)%/) || [])[1] || "";
     
     // ค้นหาข้อความ "ขายแล้ว" หรือ "ขายได้" หรือ "Sold" เพื่อเก็บจำนวนที่เคยขายได้
-    const salesEl = [...card.querySelectorAll("span, div, p")].find((el) => {
-      const txt = (el.textContent || "").trim();
-      return (txt.includes("ขายแล้ว") || txt.includes("ขายได้") || txt.toLowerCase().includes("sold")) &&
-             txt.length < 40 &&
-             !txt.includes("฿") &&
-             !txt.includes("อัตราค่าคอมมิชชัน") &&
-             !txt.includes("เอา ลิงก์");
-    });
-    let salesCount = "";
-    if (salesEl) {
-      salesCount = salesEl.textContent.replace(/ขายแล้ว|ขายได้|sold|ชิ้น/gi, "").trim();
-    }
+    const salesCount = findCardSalesText(card).replace(/ขายแล้ว|ขายได้|sold|ชิ้น/gi, "").trim();
 
     if (!productId && !name) return null;
     return {
@@ -432,12 +436,7 @@
           }
         }
         if (minSales > 0) {
-          const salesEl = [...card.querySelectorAll("span, div, p")].find((el) => {
-            const txt = (el.textContent || "").trim();
-            return txt.includes("ขายแล้ว") || txt.includes("ขายได้") || txt.toLowerCase().includes("sold");
-          });
-          const salesText = salesEl ? salesEl.textContent.trim() : "";
-          const salesNum = parseSalesNumber(salesText);
+          const salesNum = parseSalesNumber(findCardSalesText(card));
           if (salesNum < minSales) {
             if (sortBy === "ขายดี") {
               belowThreshold = true; // เรียงขายดี desc แล้ว → ตัวถัดไปต่ำกว่าหมด หยุดได้
