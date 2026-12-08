@@ -1003,6 +1003,7 @@ async function processQueue() {
         product.flowImageTileId = result?.imgTileId || product.flowImageTileId || "";
         product.videoUrl = result?.resultUrl || product.videoUrl || "";
         product.flowVideoTileId = result?.tileId || product.flowVideoTileId || "";
+        product.mediaLabel = result?.mediaLabel || product.mediaLabel || "";
         // A combined run may preserve its Phase 1 output when Phase 2 fails.
         // Keep that item resumable from the approved image; only a real video
         // URL means the whole pipeline is done.
@@ -1026,6 +1027,7 @@ async function processQueue() {
           product.preparedVideoUrl = downloaded.videoUrl || product.preparedVideoUrl || "";
           product.preparedVideoMimeType = downloaded.mimeType || product.preparedVideoMimeType || "";
           downloadedInfo = downloaded;
+          helpers.logActivity?.(`สินค้า ${i + 1}: ✅ ดาวน์โหลดวิดีโอสำเร็จ (${downloaded.filename || "video.mp4"})`, "success");
           await persistState();
         }
         if (action === "draft") {

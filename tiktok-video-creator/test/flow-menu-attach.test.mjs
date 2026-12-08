@@ -413,3 +413,102 @@ test("Add to prompt dispatches once so Frames does not fill both Start and End",
   await run(item);
   assert.equal(clicks, 1);
 });
+
+test("findMediaCard resolves label-only Flow v2 upload tiles such as image1.webp", async () => {
+  const source = await readFile(new URL("../content/flow-automation.js", import.meta.url), "utf8");
+  const extractStart = source.indexOf("function extractUploadedFileName(");
+  const findEnd = source.indexOf("async function waitForMediaCard(", extractStart);
+  const readyStart = source.indexOf("function findReadyUploadedFileCard(");
+  const readyEnd = source.indexOf("function setFileInputFiles(", readyStart);
+
+  const cardRoot = {
+    getAttribute: (attr) => (attr === "data-media-id" ? "abc-123" : null),
+    querySelector: () => null
+  };
+  const uploadButton = {
+    text: "image1.webp",
+    closest: (sel) => (sel.includes("alert") ? null : cardRoot),
+    parentElement: cardRoot
+  };
+  const toastButton = {
+    text: "Uploading 1.webp 45%",
+    closest: (sel) => (sel.includes("alert") ? {} : null),
+    parentElement: null
+  };
+
+  const deps = {
+    CSS: { escape: (v) => v },
+    document: { querySelectorAll: () => [] },
+    queryAllIncludingShadowRoots: () => [toastButton, uploadButton],
+    elementText: (node) => node.text || ""
+  };
+  const { extractUploadedFileName, findMediaCard } = new Function(
+    ...Object.keys(deps),
+    `${source.slice(extractStart, findEnd)}\n${source.slice(readyStart, readyEnd)}\nreturn { extractUploadedFileName, findMediaCard };`
+  )(...Object.values(deps));
+
+  assert.equal(extractUploadedFileName("image1.webp"), "1.webp");
+  assert.equal(extractUploadedFileName("image 2.jpg"), "2.jpg");
+  assert.equal(extractUploadedFileName("98a2d006-b13"), "");
+
+  const foundByLabelOnly = findMediaCard({
+    key: "image1.webp",
+    tileId: "",
+    href: "",
+    mediaUrl: "",
+    label: "image1.webp"
+  });
+  assert.equal(foundByLabelOnly, cardRoot);
+});
+
+test("attachUploadsToPrompt falls back to FLOW_ATTACH_MEDIA_BY_NAME when DOM lookup misses image1.webp", async () => {
+  const source = await readFile(new URL("../content/flow-automation.js", import.meta.url), "utf8");
+  const extractStart = source.indexOf("function extractUploadedFileName(");
+  const extractEnd = source.indexOf("function findMediaCard(", extractStart);
+  const attachStart = source.indexOf("async function attachUploadsToPrompt(");
+  const attachEnd = source.indexOf("// ล้างรูปที่แนบไว้ใน prompt panel", attachStart);
+
+  const messages = [];
+  const deps = {
+    log: () => {},
+    sleep: async () => {},
+    jitter: async () => {},
+    flowIngredientButtonCount: () => 0,
+    switchMediaTab: async () => {},
+    promptAttachmentCount: () => 0,
+    waitForMediaCard: async () => ({ el: null, card: null, fallback: false }),
+    addTileToPrompt: async () => false,
+    document: { querySelector: () => null, body: { dispatchEvent() {} } },
+    KeyboardEvent: class {},
+    chrome: {
+      runtime: {
+        sendMessage: async (msg) => {
+          messages.push(msg);
+          return { ok: true, found: true, attached: true, key: "ax:1.webp", label: "1.webp" };
+        }
+      }
+    }
+  };
+  const attachUploadsToPrompt = new Function(
+    ...Object.keys(deps),
+    `${source.slice(extractStart, extractEnd)}\n${source.slice(attachStart, attachEnd)}\nreturn attachUploadsToPrompt;`
+  )(...Object.values(deps));
+
+  const done = await attachUploadsToPrompt(
+    [{ key: "image1.webp", tileId: "", href: "", mediaUrl: "", label: "image1.webp" }],
+    "drive_folder_upload",
+    { skipTabSwitch: true }
+  );
+  assert.deepEqual(done, ["image1.webp"]);
+  assert.deepEqual(messages, [
+    { type: "FLOW_ATTACH_MEDIA_BY_NAME", payload: { fileName: "1.webp" } }
+  ]);
+});
+
+test("attachFlowMediaByAccessibleName matches image-prefixed labels and falls back to right-click", async () => {
+  const bg = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  assert.match(bg, /matchesUploadedLabel\(label\)/);
+  assert.match(bg, /DOM\.scrollIntoViewIfNeeded/);
+  assert.match(bg, /button:\s*"right"/);
+  assert.match(bg, /เพิ่มไปยังพรอมต์/);
+});

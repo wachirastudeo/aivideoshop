@@ -303,11 +303,31 @@ async function attachFlowMediaByAccessibleName(payload, sender) {
   const fileName = String(payload?.fileName || "").trim();
   if (!tabId || !fileName) throw new Error("Missing Flow tab or uploaded filename");
   const expected = fileName.toLowerCase();
+  const matchesUploadedLabel = (label) => {
+    if (!label) return false;
+    if (label === expected) return true;
+    const stripped = label.replace(/^(?:image|photo|upload(?:ed)?|drive_folder_upload)\s*/i, "").trim();
+    return stripped === expected;
+  };
   const findNode = (nodes, predicate) => nodes.find(node => predicate(node, axText(node).toLowerCase(), String(node?.role?.value || "").toLowerCase()));
+  const isAddToPromptLabel = (label) =>
+    label === "add to prompt"
+    || label.includes("add to prompt")
+    || label.includes("use as input")
+    || label.includes("เพิ่มไปยังพรอมต์");
 
   let nodes = await getFlowAXTree(tabId);
-  const tile = findNode(nodes, (node, label, role) => role === "button" && label === expected);
+  const tile = findNode(nodes, (node, label, role) => role === "button" && label === expected)
+    || findNode(nodes, (node, label, role) => role === "button" && matchesUploadedLabel(label));
   if (!tile) return { found: false, attached: false };
+
+  // Ensure the tile is scrolled into the viewport before computing coordinates.
+  if (tile.backendDOMNodeId) {
+    await chrome.debugger.sendCommand({ tabId }, "DOM.scrollIntoViewIfNeeded", {
+      backendNodeId: tile.backendDOMNodeId
+    }).catch(() => {});
+    await delay(150);
+  }
 
   // A direct click on a current Flow tile opens its editor. Hovering exposes
   // the tile's own overflow control without leaving the project canvas.
@@ -319,7 +339,8 @@ async function attachFlowMediaByAccessibleName(payload, sender) {
   nodes = await getFlowAXTree(tabId);
   const candidates = nodes.filter(node => {
     const label = axText(node).toLowerCase();
-    return String(node?.role?.value || "").toLowerCase().includes("button") && label === "more options";
+    return String(node?.role?.value || "").toLowerCase().includes("button")
+      && /^(?:more options|more_vert|ตัวเลือกเพิ่มเติม)$/i.test(label);
   });
   const positioned = await Promise.all(candidates.map(async node => ({
     node,
@@ -332,13 +353,32 @@ async function attachFlowMediaByAccessibleName(payload, sender) {
       const bDistance = Math.hypot(b.center.x - tileCenter.x, b.center.y - tileCenter.y);
       return aDistance - bDistance;
     })[0]?.node;
-  if (!moreOptions) return { found: true, attached: false, error: "Hovered upload tile but did not find its More options action" };
 
-  await clickAXNode(tabId, moreOptions);
-  await delay(150);
+  if (moreOptions) {
+    await clickAXNode(tabId, moreOptions);
+    await delay(150);
+  } else {
+    // Fallback: right-click the tile directly to open Flow's context menu.
+    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", {
+      type: "mousePressed", x: tileCenter.x, y: tileCenter.y, button: "right", clickCount: 1
+    });
+    await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", {
+      type: "mouseReleased", x: tileCenter.x, y: tileCenter.y, button: "right", clickCount: 1
+    });
+    await delay(250);
+  }
+
   nodes = await getFlowAXTree(tabId);
-  const addToPrompt = findNode(nodes, (_node, label) => label === "add to prompt");
-  if (!addToPrompt) return { found: true, attached: false, error: "Opened upload menu but Add to prompt was unavailable" };
+  const addToPrompt = findNode(nodes, (_node, label) => isAddToPromptLabel(label));
+  if (!addToPrompt) {
+    return {
+      found: true,
+      attached: false,
+      error: moreOptions
+        ? "Opened upload menu but Add to prompt was unavailable"
+        : "Hovered/right-clicked upload tile but Add to prompt was unavailable"
+    };
+  }
 
   await clickAXNode(tabId, addToPrompt);
   await delay(250);
@@ -441,54 +481,119 @@ async function findFlowGeneratedMedia(payload, sender) {
         const evaluated = await chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", {
           returnByValue: true,
           expression: `(() => {
-            const tile = document.elementFromPoint(${x}, ${y})?.closest('flow-video-tile');
-            if (!tile) return '';
-            if (${JSON.stringify(what)} === 'thumb') return tile.querySelector('img')?.src || '';
-            const video = tile.querySelector('video');
-            return video?.currentSrc || video?.src || video?.querySelector('source')?.src || '';
+            const deepElementFromPoint = (px, py) => {
+              let el = document.elementFromPoint(px, py);
+              while (el && el.shadowRoot) {
+                const next = el.shadowRoot.elementFromPoint(px, py);
+                if (!next || next === el) break;
+                el = next;
+              }
+              return el;
+            };
+            const findTile = (start) => {
+              let cur = start;
+              while (cur) {
+                if (cur.matches?.('flow-video-tile, flow-grid-tile-container, [role="gridcell"], article, div[class*="grid-tile"], div[class*="tile"]')) return cur;
+                cur = cur.parentElement || cur.getRootNode?.()?.host || null;
+              }
+              return null;
+            };
+            const queryDeep = (root, selector) => {
+              if (!root) return [];
+              const found = [...(root.querySelectorAll?.(selector) || [])];
+              for (const el of root.querySelectorAll?.('*') || []) {
+                if (el.shadowRoot) found.push(...queryDeep(el.shadowRoot, selector));
+              }
+              return found;
+            };
+            const readVideo = (v) => v?.currentSrc || v?.src || v?.querySelector?.('source')?.src || '';
+            const tile = findTile(deepElementFromPoint(${x}, ${y}));
+            if (${JSON.stringify(what)} === 'thumb') {
+              if (!tile) return '';
+              const img = queryDeep(tile, 'img')[0];
+              return img?.currentSrc || img?.src || '';
+            }
+            if (tile) {
+              for (const video of queryDeep(tile, 'video')) {
+                const src = readVideo(video);
+                if (src) return src;
+              }
+            }
+            // Fallback: Flow may mount the active hovered <video> inside a shadow root or overlay portal.
+            const excludeList = ${JSON.stringify([...exclude])};
+            for (const video of queryDeep(document, 'video')) {
+              const src = readVideo(video);
+              if (/^(?:https:|blob:)/i.test(src) && !excludeList.includes(src.split(/[?#]/)[0])) return src;
+            }
+            return '';
           })()`
         }).catch(() => null);
         return String(evaluated?.result?.value || "");
       };
       const axNodes = await getFlowAXTree(tabId);
-      const thumbnails = axNodes.filter(node => /generated\s+video\s+thumbnail/i.test(axText(node)));
+      const thumbnails = axNodes.filter(node => /generated\s+video\s+thumbnail/i.test(axText(node)) || /generated\s+video|วิดีโอที่สร้าง/i.test(axText(node)));
+      let freshThumbnail = null;
       for (const thumbnail of thumbnails) {
+        if (thumbnail.backendDOMNodeId) {
+          await chrome.debugger.sendCommand({ tabId }, "DOM.scrollIntoViewIfNeeded", {
+            backendNodeId: thumbnail.backendDOMNodeId
+          }).catch(() => {});
+          await new Promise(resolve => setTimeout(resolve, 150));
+        }
         const { x, y } = await getAXNodeCenter(tabId, thumbnail);
         const thumbnailUrl = await readAtPoint(x, y, "thumb");
         if (thumbnailUrl && exclude.has(thumbnailUrl.split(/[?#]/)[0])) continue;
+        const label = axText(thumbnail);
+        if (!freshThumbnail) freshThumbnail = { label, thumbnailUrl };
         await chrome.debugger.sendCommand({ tabId }, "Input.dispatchMouseEvent", {
           type: "mouseMoved", x, y, button: "none"
         });
         for (let i = 0; i < 10; i += 1) {
           await new Promise(resolve => setTimeout(resolve, 300));
           const videoUrl = await readAtPoint(x, y, "video");
-          if (/^https:/i.test(videoUrl) && !exclude.has(videoUrl.split(/[?#]/)[0])) {
-            return { found: true, mediaUrl: videoUrl, key: `cdp:${videoUrl}`, thumbnailUrl };
+          if (/^(?:https:|blob:)/i.test(videoUrl) && !exclude.has(videoUrl.split(/[?#]/)[0])) {
+            return { found: true, mediaUrl: videoUrl, key: `cdp:${videoUrl}`, thumbnailUrl, label };
           }
         }
       }
+      if (freshThumbnail) {
+        const captured = await captureFlowOriginalDownload(tabId, freshThumbnail.label).catch(() => null);
+        if (captured?.base64) {
+          const dataUrl = `data:${captured.mimeType || "video/mp4"};base64,${captured.base64}`;
+          return { found: true, mediaUrl: dataUrl, key: `cdp:thumb:${freshThumbnail.thumbnailUrl || freshThumbnail.label}`, thumbnailUrl: freshThumbnail.thumbnailUrl, label: freshThumbnail.label };
+        }
+      }
       if (thumbnails.length) return { found: false, revealedVideoTile: true };
+      const hasActiveProgress = axNodes.some(node => /^\d{1,3}\s*%$/.test(axText(node)));
+      if (!hasActiveProgress) {
+        const failureNode = axNodes.find(node => /(?:audio\s+generation\s+failed|unusual\s+activity|you\s+will\s+be\s+refunded|violate|couldn'?t\s+generate|could\s+not\s+generate|please\s+try\s+a\s+different\s+prompt)/i.test(axText(node)));
+        if (failureNode) {
+          return { found: false, failed: true, failureReason: axText(failureNode) };
+        }
+      }
     } catch (error) {
       console.warn("[Background] Unable to reveal Flow video thumbnail:", error?.message || error);
     }
   }
 
+  const excludeSet = new Set((payload?.excludeUrls || []).map(url => String(url).split(/[?#]/)[0]));
+  const isVideoPhase = payload?.phase === "video";
   const result = await chrome.debugger.sendCommand({ tabId }, "DOM.getFlattenedDocument", { depth: -1, pierce: true });
   const nodes = result?.nodes || [];
   const urls = [];
   for (const node of nodes) {
     const name = String(node?.nodeName || '').toUpperCase();
-    if (name !== 'IMG' && name !== 'VIDEO') continue;
+    if (isVideoPhase ? (name !== 'VIDEO' && name !== 'SOURCE') : (name !== 'IMG' && name !== 'VIDEO')) continue;
     const attrs = node?.attributes || [];
     for (let i = 0; i < attrs.length; i += 2) {
       const attrName = String(attrs[i]).toLowerCase();
-      if (!/^(src|poster|href|data-src|data-url|style)$/.test(attrName)) continue;
+      if (isVideoPhase ? !/^(src|data-src|data-url)$/.test(attrName) : !/^(src|poster|href|data-src|data-url|style)$/.test(attrName)) continue;
       const raw = String(attrs[i + 1] || '');
       const candidates = attrName === 'style'
         ? [...raw.matchAll(/url\(["']?([^"')]+)["']?\)/gi)].map(m => m[1])
         : [raw];
       for (const src of candidates) {
-        if (/^(https?:|blob:|data:)/i.test(src) && !/1\.jpg/i.test(src)) urls.push(src);
+        if (/^(https?:|blob:|data:)/i.test(src) && !/1\.jpg/i.test(src) && !excludeSet.has(src.split(/[?#]/)[0])) urls.push(src);
       }
     }
   }
@@ -505,11 +610,13 @@ async function findFlowGeneratedMedia(payload, sender) {
     returnByValue: true,
     expression: `(() => {
       const out = [];
+      const excludeList = ${JSON.stringify([...excludeSet])};
+      const selector = ${JSON.stringify(isVideoPhase ? "video" : "img,video")};
       const visit = root => {
         for (const el of root.querySelectorAll?.('*') || []) {
-          if (el.matches?.('img,video')) {
-            const src = el.currentSrc || el.src || el.poster || el.querySelector?.('source')?.src || '';
-            if (/^(https?:|blob:|data:)/i.test(src) && !/1\\.jpg/i.test(src)) out.push(src);
+          if (el.matches?.(selector)) {
+            const src = ${isVideoPhase ? "el.currentSrc || el.src || el.querySelector?.('source')?.src || ''" : "el.currentSrc || el.src || el.poster || el.querySelector?.('source')?.src || ''"};
+            if (/^(https?:|blob:|data:)/i.test(src) && !/1\\.jpg/i.test(src) && !excludeList.includes(src.split(/[?#]/)[0])) out.push(src);
           }
           if (el.shadowRoot) visit(el.shadowRoot);
         }
@@ -1237,20 +1344,24 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
   }
 
   const startTime = Date.now();
+  let pageArrivedAt = 0;
+  let firstImageSeenAt = 0;
+  let lastGrowthAt = 0;
+  let scrolledForLazy = false;
   let images = [];
   let product;
   let blocked = false;
   let resolvedConsumerUrl = productUrl;
   let isAffiliate = isOffer;
 
-  log(`เริ่มวนลูปตรวจสอบรูปภาพ (สูงสุด 9 วินาที)...`);
-  // วนลูปโพลหาสินค้าและรูปภาพจนกว่าจะพบ หรือหมดเวลารอ (Timeout 9 วินาที)
-  while (Date.now() - startTime < 9000) {
+  log(`เริ่มวนลูปตรวจสอบรูปภาพ (สูงสุด 15 วินาที)...`);
+  // วนลูปโพลหาสินค้าและรูปภาพจนกว่าจะพบครบ หรือหมดเวลารอ (Timeout 15 วินาที)
+  while (Date.now() - startTime < 15000) {
     await delay(500);
     try {
       const currentTab = await chrome.tabs.get(tab.id);
       const currentUrl = parseShopeeUrl(currentTab.url);
-      if (includeProduct && SHOPEE_PRODUCT_HOSTS.has(currentUrl?.hostname)
+      if (SHOPEE_PRODUCT_HOSTS.has(currentUrl?.hostname)
           && /^\/(?:verify\/|anti_bot|captcha)/i.test(currentUrl.pathname)) {
         blocked = true;
         break;
@@ -1266,12 +1377,12 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
             target: { tabId: tab.id },
             injectImmediately: true,
             func: () => {
+              const pattern = /https:\/\/(?:(?:www|m)\.)?shopee\.co\.th\/(?:product\/\d+\/\d+|[^?#"'<>\s]+-i\.\d+\.\d+)/i;
               const anchors = Array.from(document.querySelectorAll("a"));
-              let link = anchors.find(a => {
-                const href = a.href || "";
-                return /^https:\/\/(?:(?:www|m)\.)?shopee\.co\.th\/(?:product\/\d+\/\d+|[^?#]+-i\.\d+\.\d+)(?=[/?#]|$)/i.test(href);
-              });
+              const link = anchors.find((a) => pattern.test(a.href || ""));
               if (link) return link.href;
+              const htmlMatch = (document.documentElement?.innerHTML || "").match(pattern);
+              if (htmlMatch) return htmlMatch[0];
               return null;
             }
           });
@@ -1282,22 +1393,27 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
         if (shopeeProductId(parseShopeeUrl(extractedUrlResult))) {
           resolvedConsumerUrl = extractedUrlResult;
           isAffiliate = false;
+          pageArrivedAt = 0;
           await chrome.tabs.update(tab.id, { url: extractedUrlResult });
         }
         continue;
       }
 
       const productId = shopeeProductId(currentUrl);
-      if (includeProduct && (!productId || (inputProductId && inputProductId !== productId))) continue;
+      if (!productId || (includeProduct && inputProductId && inputProductId !== productId)) continue;
+      if (!pageArrivedAt) pageArrivedAt = Date.now();
 
-      // ดึงข้อมูลรูปภาพจากแกลเลอรี
+      // ดึงข้อมูลรูปภาพจากแกลเลอรี (กระตุ้น lazy thumbnail ในแกลเลอรีเบาๆ 1 ครั้งถ้ายังมี <= 1 รูป)
+      const shouldNudgeScroll = !scrolledForLazy && images.length <= 1 && (Date.now() - pageArrivedAt >= 1500);
+      if (shouldNudgeScroll) scrolledForLazy = true;
+
       let scrapeRes;
       try {
         [{ result: scrapeRes }] = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
           injectImmediately: true,
           func: scrapeShopeeGallery,
-          args: [includeProduct]
+          args: [includeProduct, shouldNudgeScroll]
         });
       } catch (err) {
         continue; // หน้าเว็บอาจยังไม่พร้อม ค่อยลองรอบถัดไป
@@ -1310,14 +1426,25 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
           break; // ติดหน้า Captcha ให้เบรกออกทันที
         }
         if (scrapeRes.images?.length && (!includeProduct || scrapeRes.product?.name)) {
-          images = scrapeRes.images;
+          const now = Date.now();
+          if (!firstImageSeenAt) firstImageSeenAt = now;
+          if (scrapeRes.images.length > images.length) {
+            images = scrapeRes.images;
+            lastGrowthAt = now;
+          } else if (images.length === 0) {
+            images = scrapeRes.images;
+            lastGrowthAt = now;
+          }
           if (includeProduct) {
             resolvedConsumerUrl = currentUrl.href;
             product = { ...scrapeRes.product, productId };
           }
-          const elapsed = Date.now() - startTime;
-          // รออย่างน้อย 2 วินาทีเพื่อให้โหลดรูปแกลเลอรีครบ (หรือหยุดทันทีถ้าได้รูปเยอะแล้ว เช่น >= 5 รูป)
-          if ((!includeProduct || product.price != null) && (images.length >= 5 || elapsed >= 2000)) {
+          const readyMetadata = !includeProduct || product?.price != null;
+          // หยุดเมื่อได้ครบ 9 รูป, หรือได้หลายรูปแล้วและนิ่ง >= 1.5s, หรือรอ >= 4.5s หลังเจอรูปแรกแล้วก็ยังมีรูปเดียวจริง
+          const enoughAndStable = images.length >= 9
+            || (images.length >= 2 && (now - lastGrowthAt >= 1500))
+            || (images.length === 1 && (now - firstImageSeenAt >= 4500));
+          if (readyMetadata && enoughAndStable) {
             log(`ดึงรูปแกลเลอรีสำเร็จ: ${images.length} รูป`);
             break;
           } else {
@@ -1358,38 +1485,59 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
 }
 
 // รันในหน้าสินค้า shopee.co.th — เก็บ URL รูปทั้งหมดจาก gallery
-function scrapeShopeeGallery(includeProduct = false) {
+function scrapeShopeeGallery(includeProduct = false, nudgeScroll = false) {
   if (/verify\/traffic|anti_bot|\/captcha/i.test(location.href)) {
     return { images: [], blocked: true };
   }
-  if (includeProduct && !/^(?:(?:www|m)\.)?shopee\.co\.th$/.test(location.hostname)) return null;
+  if (!/^(?:(?:www|m)\.)?shopee\.co\.th$/.test(location.hostname)) return null;
 
-  const set = new Set();
-  const norm = (s) => {
+  if (nudgeScroll) {
+    try { window.scrollTo(0, 120); } catch { }
+  }
+
+  const CDN_RE = /(?:susercontent\.com\/|cf\.shopee\.co\.th\/file\/)/i;
+  const EXCLUDE_RE = /(?:^|\/)(?:icon|logo|label|rating|avatar|badge|banner|voucher|coin|spinner|loading|placeholder)[^/]*$/i;
+  const norm = (raw) => {
+    if (typeof raw !== "string") return "";
+    let s = raw.trim();
     if (!s) return "";
     if (s.startsWith("//")) s = "https:" + s;
-    let url = s.split("@")[0];
+    let url = s.split("@")[0].split("?")[0].split("#")[0];
     // Strip thumbnail suffixes (_tn)
-    url = url.replace(/_tn$/, "").replace(/_tn(?=\.[a-zA-Z0-9]+(?:\?|$))/, "");
+    url = url.replace(/_tn$/, "").replace(/_tn(?=\.[a-zA-Z0-9]+$)/, "");
     // Strip size suffixes (e.g. _w640, _w320, _s120, _w640_h640)
-    url = url.replace(/_(?:w|h|s)\d+(?:_(?:w|h|s)\d+)?(?=\.[a-zA-Z0-9]+(?:\?|$))/, "");
+    url = url.replace(/_(?:w|h|s)\d+(?:_(?:w|h|s)\d+)?(?=\.[a-zA-Z0-9]+$)/, "");
     url = url.replace(/_(?:w|h|s)\d+(?:_(?:w|h|s)\d+)?$/, "");
     return url;
   };
-  // 1) รูปจาก <img> ที่อยู่บน CDN ของ Shopee
-  document.querySelectorAll("img").forEach((img) => {
-    const s = img.currentSrc || img.src || img.getAttribute("data-src") || "";
-    if (/susercontent\.com\//.test(s) && !/icon|logo|label|rating/i.test(s)) set.add(norm(s));
-  });
-  // 2) background-image (gallery thumbnails บางตัวเป็น div bg)
-  document.querySelectorAll('[style*="susercontent"]').forEach((el) => {
-    const m = (el.getAttribute("style") || "").match(/url\(["']?([^"')]+susercontent[^"')]+)["']?\)/);
-    if (m) set.add(norm(m[1]));
-  });
-  const images = [...set].filter((u) => u && u.length > 30).slice(0, 9);
-  if (!includeProduct) return { images, blocked: false };
+  const dedupeKey = (url) => url.replace(/\.(?:webp|jpe?g|png)$/i, "").toLowerCase();
+  const isAllowedCdnUrl = (value) => {
+    if (typeof value !== "string" || !value || !URL.canParse(value, location.href)) return "";
+    const parsed = new URL(value, location.href);
+    if (parsed.protocol !== "https:" || parsed.port || parsed.username || parsed.password) return "";
+    if (!/(?:^|\.)susercontent\.com$/i.test(parsed.hostname) && !/^cf\.shopee\.co\.th$/i.test(parsed.hostname)) return "";
+    const cleaned = norm(parsed.href);
+    if (!cleaned || cleaned.length <= 30 || EXCLUDE_RE.test(cleaned)) return "";
+    return cleaned;
+  };
+  const parseSrcset = (srcset) => String(srcset || "")
+    .split(",")
+    .map((part) => part.trim().split(/\s+/)[0])
+    .filter(Boolean);
 
-  const meta = (property) => document.querySelector('meta[property="' + property + '"]')?.content;
+  const byKey = new Map();
+  const addImage = (raw) => {
+    const cleaned = isAllowedCdnUrl(raw);
+    if (!cleaned) return;
+    const key = dedupeKey(cleaned);
+    const existing = byKey.get(key);
+    // Prefer non-.webp / higher-compatibility full file URL when both exist for the same image ID
+    if (!existing || (/\.webp$/i.test(existing) && !/\.webp$/i.test(cleaned))) {
+      byKey.set(key, cleaned);
+    }
+  };
+
+  // 1) JSON-LD Product.image
   const structured = [...document.querySelectorAll('script[type="application/ld+json"]')]
     .flatMap((script) => {
       try {
@@ -1401,6 +1549,89 @@ function scrapeShopeeGallery(includeProduct = false) {
     })
     .find((entry) => [].concat(entry?.["@type"]).includes("Product"));
 
+  [].concat(structured?.image || []).forEach((entry) => {
+    addImage(entry?.contentUrl || entry?.url || entry);
+  });
+
+  // 2) Embedded JSON product images array (Shopee SSR/hydration scripts)
+  const itemIdMatch = location.pathname.match(/^\/product\/\d+\/(\d+)\/?$/i)
+    || location.pathname.match(/-i\.\d+\.(\d+)\/?$/i);
+  const currentItemId = itemIdMatch?.[1] || "";
+  const SHOPEE_HASH_RE = /^(?:[a-z]{2}-\d{6,10}-[a-z0-9-]+|[a-f0-9]{32})$/i;
+  for (const script of document.querySelectorAll("script")) {
+    const text = script.textContent || "";
+    if (!text.includes('"images"')) continue;
+    if (currentItemId && !text.includes(currentItemId) && text.length > 50000) continue;
+    for (const match of text.matchAll(/"images"\s*:\s*\[([^\]]{10,2000})\]/g)) {
+      const ids = [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+      for (const id of ids) {
+        if (/^https?:\/\//i.test(id)) addImage(id);
+        else if (SHOPEE_HASH_RE.test(id)) addImage(`https://down-th.img.susercontent.com/file/${id}`);
+      }
+    }
+  }
+
+  // 3) Product gallery DOM (top product section first so we avoid related products at bottom)
+  const collectFromElements = (root, maxBottomY = Infinity) => {
+    const withinRegion = (el) => {
+      if (!Number.isFinite(maxBottomY)) return true;
+      try {
+        const rect = el.getBoundingClientRect();
+        // Allow hidden/lazy gallery thumbnails (0x0) as well as above-the-fold gallery elements
+        return (rect.width === 0 && rect.height === 0) || (rect.top >= -100 && rect.top <= maxBottomY);
+      } catch {
+        return true;
+      }
+    };
+    root.querySelectorAll("picture source[srcset], img").forEach((el) => {
+      if (!withinRegion(el)) return;
+      if (el.tagName === "IMG" && el.complete && el.naturalWidth > 0 && (el.naturalWidth < 40 || el.naturalHeight < 40)) {
+        return;
+      }
+      const candidates = [];
+      if (el.tagName === "SOURCE") {
+        candidates.push(...parseSrcset(el.getAttribute("srcset")));
+      } else {
+        candidates.push(
+          el.currentSrc,
+          el.src,
+          el.getAttribute("data-src"),
+          el.getAttribute("data-lazy-src"),
+          ...parseSrcset(el.getAttribute("srcset"))
+        );
+      }
+      for (const s of candidates) {
+        if (s && CDN_RE.test(s)) addImage(s);
+      }
+    });
+    // Inline style background-image + computed background-image on gallery thumbnails
+    root.querySelectorAll('[style*="susercontent"], [style*="cf.shopee"], [class*="gallery" i] div, [class*="thumb" i] div, [class*="slider" i] div, [class*="carousel" i] div').forEach((el) => {
+      if (!withinRegion(el)) return;
+      const inlineStyle = el.getAttribute("style") || "";
+      let bg = inlineStyle;
+      if (!CDN_RE.test(bg)) {
+        try { bg = getComputedStyle(el).backgroundImage || ""; } catch { bg = ""; }
+      }
+      if (!bg || !CDN_RE.test(bg)) return;
+      for (const m of bg.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+        if (CDN_RE.test(m[1])) addImage(m[1]);
+      }
+    });
+  };
+
+  // Scan top product gallery area first (avoid pulling unrelated "similar products" cards lower on the page)
+  collectFromElements(document, 1100);
+  if (byKey.size < 2) {
+    collectFromElements(document, Infinity);
+  }
+
+  // 4) og:image fallback
+  const meta = (property) => document.querySelector('meta[property="' + property + '"]')?.content;
+  addImage(meta("og:image"));
+
+  const gallery = [...byKey.values()].slice(0, 9);
+  if (!includeProduct) return { images: gallery, blocked: false };
+
   const name = [structured?.name, document.querySelector("h1")?.textContent, meta("og:title")]
     .find((value) => typeof value === "string" && value.trim() && !/^Shopee Thailand\b/i.test(value.trim()))
     ?.trim().replace(/\s*\|\s*Shopee Thailand\s*$/i, "");
@@ -1410,20 +1641,6 @@ function scrapeShopeeGallery(includeProduct = false) {
     ?? visiblePrice?.getAttribute("content") ?? visiblePrice?.textContent ?? "";
   const amount = String(priceText).match(/\d[\d,]*(?:\.\d+)?/)?.[0];
   const price = amount ? Number(amount.replace(/,/g, "")) : null;
-  const safeImage = (value) => {
-    if (typeof value !== "string" || !value || !URL.canParse(value, location.href)) return "";
-    const url = new URL(value, location.href);
-    if (url.protocol !== "https:" || url.port || url.username || url.password
-        || !/(?:^|\.)susercontent\.com$/.test(url.hostname)) return "";
-    return norm(url.href);
-  };
-  const productImages = [].concat(structured?.image || [])
-    .map((entry) => safeImage(entry?.contentUrl || entry?.url || entry)).filter(Boolean);
-  const gallery = [...new Set([
-    ...productImages,
-    safeImage(meta("og:image")),
-    ...images.map(safeImage)
-  ].filter(Boolean))].slice(0, 9);
   return { images: gallery, product: { name, price: Number.isFinite(price) ? price : null } };
 }
 
@@ -1593,29 +1810,93 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
   suggest();
 });
 
+async function startAndWaitChromeDownload({ url, filename, conflictAction = "overwrite" }) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    let downloadId = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      chrome.downloads.onChanged.removeListener(onChanged);
+      resolve(result);
+    };
+    const onChanged = (delta) => {
+      if (delta.id !== downloadId) return;
+      if (delta.state?.current === "complete") {
+        finish({ downloadId, downloadError: null });
+      } else if (delta.state?.current === "interrupted") {
+        finish({ downloadId: null, downloadError: `Download interrupted: ${delta.error?.current || "unknown"}` });
+      }
+    };
+    chrome.downloads.onChanged.addListener(onChanged);
+    try {
+      chrome.downloads.download({
+        url,
+        filename,
+        conflictAction,
+        saveAs: false
+      }, (id) => {
+        if (chrome.runtime.lastError || id == null) {
+          finish({ downloadId: null, downloadError: chrome.runtime.lastError?.message || "Chrome did not start the download" });
+          return;
+        }
+        downloadId = id;
+        timer = setTimeout(() => finish({ downloadId, downloadError: null }), 45000);
+        chrome.downloads.search({ id }, (results) => {
+          const item = results?.[0];
+          if (!item) return;
+          if (item.state === "complete") finish({ downloadId, downloadError: null });
+          else if (item.state === "interrupted") finish({ downloadId: null, downloadError: `Download interrupted: ${item.error || "unknown"}` });
+        });
+      });
+    } catch (error) {
+      finish({ downloadId: null, downloadError: error.message });
+    }
+  });
+}
+
 async function downloadVideo(payload) {
   if (payload.filename) {
     pendingDownloadPaths.add(payload.filename.replace(/\\/g, "/"));
   }
-  const preparedVideo = await prepareVideoBase64ForTikTok(payload.url);
-  const mimeType = preparedVideo.mimeType || "video/mp4";
+  const preparedVideo = await prepareVideoBase64ForTikTok(payload.url, { mediaLabel: payload.mediaLabel || "" });
+  const mimeType = String(preparedVideo.mimeType || "video/mp4").split(";")[0].trim() || "video/mp4";
   const conflict = payload.conflictAction || "overwrite";
   const base64Url = `data:${mimeType};x-filename=${encodeURIComponent(payload.filename)};x-conflict=${conflict};base64,${preparedVideo.base64}`;
-  const downloadUrl = /^https:|^data:/i.test(payload.url || "")
-    ? (payload.url + (payload.url.includes("#") ? "&" : "#") + `x-filename=${encodeURIComponent(payload.filename)}&x-conflict=${conflict}`)
-    : base64Url;
-  
-  try {
-    const id = await chrome.downloads.download({
-      url: downloadUrl,
+  const plainDataUrl = `data:${mimeType};base64,${preparedVideo.base64}`;
+
+  // Download from the verified in-memory bytes first so data: URLs are never
+  // corrupted by appending #x-filename= and session-gated Flow HTTPS URLs never
+  // interrupt with 403/NETWORK_FAILED inside Chrome's download manager.
+  let result = await startAndWaitChromeDownload({
+    url: base64Url,
+    filename: payload.filename,
+    conflictAction: conflict
+  });
+  if (result.downloadId == null) {
+    // Fallback without custom data: URL parameters (some Chrome builds reject non-standard data URL params)
+    result = await startAndWaitChromeDownload({
+      url: plainDataUrl,
       filename: payload.filename,
-      conflictAction: conflict,
-      saveAs: false
+      conflictAction: conflict
     });
-    return { downloadId: id, videoUrl: base64Url, mimeType };
-  } catch (error) {
-    return { downloadId: null, downloadError: error.message, videoUrl: base64Url, mimeType };
   }
+  if (result.downloadId == null && /^https:/i.test(payload.url || "")) {
+    const directUrl = payload.url + (payload.url.includes("#") ? "&" : "#") + `x-filename=${encodeURIComponent(payload.filename)}&x-conflict=${conflict}`;
+    result = await startAndWaitChromeDownload({
+      url: directUrl,
+      filename: payload.filename,
+      conflictAction: conflict
+    });
+  }
+  return {
+    downloadId: result.downloadId,
+    ...(result.downloadError ? { downloadError: result.downloadError } : {}),
+    videoUrl: base64Url,
+    mimeType
+  };
 }
 
 async function fetchAsDataUrl(url, filename, conflict = "overwrite") {
@@ -1899,7 +2180,15 @@ async function retryVideoPreparation(videoUrl) {
   throw lastError;
 }
 
-async function prepareVideoBase64ForTikTok(videoUrl) {
+function assertMediaBlobResponse(mimeType, base64) {
+  const mime = String(mimeType || "").toLowerCase();
+  if (!base64) throw new Error("Empty media response");
+  if (/^(?:text\/|application\/(?:json|xhtml|xml))/i.test(mime)) {
+    throw new Error(`Expected media bytes, got ${mime}`);
+  }
+}
+
+async function prepareVideoBase64ForTikTok(videoUrl, options = {}) {
   if (videoUrl.startsWith("data:")) {
     const [meta, base64] = videoUrl.split(",");
     if (!base64) throw new Error("invalid data url");
@@ -1907,10 +2196,22 @@ async function prepareVideoBase64ForTikTok(videoUrl) {
     return { base64, mimeType };
   }
 
+  const tryFlowOriginalDownload = async () => {
+    const flowTabId = (await queryFlowTabs())[0]?.id;
+    if (!Number.isInteger(flowTabId)) return null;
+    const tab = await chrome.tabs.get(flowTabId).catch(() => null);
+    if (!isFlowProjectUrl(tab?.url || "")) return null;
+    return captureFlowOriginalDownload(flowTabId, options.mediaLabel || "");
+  };
+
   if (videoUrl.startsWith("blob:")) {
     try {
-      return await fetchVideoBase64FromFlowTab(videoUrl);
+      const file = await fetchVideoBase64FromFlowTab(videoUrl);
+      assertMediaBlobResponse(file.mimeType, file.base64);
+      return file;
     } catch (error) {
+      const captured = await tryFlowOriginalDownload().catch(() => null);
+      if (captured?.base64) return captured;
       return recordVideoBase64FromFlowTab(videoUrl, error.message);
     }
   }
@@ -1919,14 +2220,20 @@ async function prepareVideoBase64ForTikTok(videoUrl) {
     const videoRes = await fetch(videoUrl, { credentials: "include" });
     if (!videoRes.ok) throw new Error(`HTTP ${videoRes.status}`);
     const videoBlob = await videoRes.blob();
+    const base64 = await blobToBase64(videoBlob);
+    assertMediaBlobResponse(videoBlob.type, base64);
     return {
-      base64: await blobToBase64(videoBlob),
+      base64,
       mimeType: videoBlob.type
     };
   } catch (error) {
     try {
-      return await fetchVideoBase64FromFlowTab(videoUrl, error.message);
+      const file = await fetchVideoBase64FromFlowTab(videoUrl, error.message);
+      assertMediaBlobResponse(file.mimeType, file.base64);
+      return file;
     } catch (flowFetchError) {
+      const captured = await tryFlowOriginalDownload().catch(() => null);
+      if (captured?.base64) return captured;
       return recordVideoBase64FromFlowTab(videoUrl, flowFetchError.message || error.message);
     }
   }
@@ -1961,7 +2268,8 @@ async function fetchFlowStoryClip({ url, tabId, label } = {}, sender) {
 }
 
 function matchFlowVideoThumbnail(nodes, label = "") {
-  const thumbs = nodes.filter(node => node.backendDOMNodeId && /^generated video(?: thumbnail)?$/i.test(axText(node)));
+  const thumbs = nodes.filter(node => node.backendDOMNodeId
+    && /^(?:generated video(?: thumbnail)?|ภาพขนาดย่อของวิดีโอที่สร้าง|วิดีโอที่สร้าง)$/i.test(axText(node)));
   if (thumbs.length === 1) return thumbs[0];
   const expected = String(label).trim().toLowerCase();
   if (!expected || thumbs.length === 0) return null;
@@ -1988,8 +2296,8 @@ function matchFlowVideoThumbnail(nodes, label = "") {
 async function captureFlowOriginalDownload(tabId, label) {
   const token = `__tvcVideoDownload_${crypto.randomUUID()}`;
   const runInPage = (func, args) => chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args });
-  const waitForAction = async (pattern, description) => {
-    const limit = Date.now() + 6000;
+  const waitForAction = async (pattern, description, timeoutMs = 6000) => {
+    const limit = Date.now() + timeoutMs;
     while (Date.now() < limit) {
       const node = (await getFlowAXTree(tabId)).find(item => item.backendDOMNodeId && pattern.test(axText(item))
         && !item.properties?.some(property => property.name === "disabled" && property.value?.value === true));
@@ -1998,12 +2306,69 @@ async function captureFlowOriginalDownload(tabId, label) {
     }
     throw new Error(`Could not find ${description} for the generated Flow clip`);
   };
+  const target = { tabId };
   try {
+    await ensureDebuggerAttached(tabId);
     const thumb = matchFlowVideoThumbnail(await getFlowAXTree(tabId), label);
     if (!thumb) throw new Error("Could not identify the exact Flow clip to download");
-    await clickAXNode(tabId, thumb);
-    await clickAXNode(tabId, await waitForAction(/^download media$|^ดาวน์โหลดสื่อ$/i, "the Download media button"));
-    const original = await waitForAction(/^720p\b.*(?:original size|ขนาดเดิม)/i, "the 720p original download");
+
+    // Hover the video tile on the grid and open its More options / context menu
+    // directly instead of clicking into the clip detail view.
+    await chrome.debugger.sendCommand(target, "DOM.scrollIntoViewIfNeeded", {
+      backendNodeId: thumb.backendDOMNodeId
+    }).catch(() => {});
+    await delay(150);
+    const thumbCenter = await getAXNodeCenter(tabId, thumb);
+    await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+      type: "mouseMoved", x: thumbCenter.x, y: thumbCenter.y, button: "none"
+    });
+    await delay(300);
+
+    const nodes = await getFlowAXTree(tabId);
+    const moreCandidates = nodes.filter(node => {
+      const text = axText(node).toLowerCase();
+      return node.backendDOMNodeId
+        && String(node?.role?.value || "").toLowerCase().includes("button")
+        && /^(?:more options|more_vert|ตัวเลือกเพิ่มเติม)$/i.test(text);
+    });
+    const positionedMore = await Promise.all(moreCandidates.map(async node => ({
+      node,
+      center: await getAXNodeCenter(tabId, node).catch(() => null)
+    })));
+    const moreOptions = positionedMore
+      .filter(item => item.center)
+      .sort((a, b) => (
+        Math.hypot(a.center.x - thumbCenter.x, a.center.y - thumbCenter.y)
+        - Math.hypot(b.center.x - thumbCenter.x, b.center.y - thumbCenter.y)
+      ))[0]?.node || null;
+
+    if (moreOptions) {
+      await clickAXNode(tabId, moreOptions);
+      await delay(200);
+    } else {
+      await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+        type: "mousePressed", x: thumbCenter.x, y: thumbCenter.y, button: "right", clickCount: 1
+      });
+      await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+        type: "mouseReleased", x: thumbCenter.x, y: thumbCenter.y, button: "right", clickCount: 1
+      });
+      await delay(250);
+    }
+
+    const downloadItem = await waitForAction(/^download(?:\s+media)?$|^ดาวน์โหลด(?:สื่อ)?$/i, "the Download menu item");
+    const downloadCenter = await getAXNodeCenter(tabId, downloadItem).catch(() => null);
+    if (downloadCenter) {
+      await chrome.debugger.sendCommand(target, "Input.dispatchMouseEvent", {
+        type: "mouseMoved", x: downloadCenter.x, y: downloadCenter.y, button: "none"
+      });
+      await delay(350);
+    }
+    let original = await waitForAction(/^720p\b.*(?:original size|ขนาดเดิม)/i, "the 720p original download", 1800).catch(() => null);
+    if (!original) {
+      await clickAXNode(tabId, downloadItem);
+      original = await waitForAction(/^720p\b.*(?:original size|ขนาดเดิม)/i, "the 720p original download", 6000);
+    }
+
     await runInPage((key) => {
       const create = URL.createObjectURL;
       const click = HTMLAnchorElement.prototype.click;
@@ -2030,6 +2395,9 @@ async function captureFlowOriginalDownload(tabId, label) {
       function captureAnchor() {
         if (this.href.startsWith(`blob:${location.origin}/`) && /\.mp4$/i.test(this.download)) {
           fetch(this.href).then(response => response.blob()).then(inspect).catch(() => {});
+          // Suppress Flow's duplicate browser download; the extension saves the
+          // captured MP4 to the configured output folder/filename itself.
+          return;
         }
         return Reflect.apply(click, this, []);
       }
@@ -2039,7 +2407,6 @@ async function captureFlowOriginalDownload(tabId, label) {
     }, [token]);
     // Activate the exact menu item. Mouse movement can dismiss the original
     // size submenu before a coordinate click reaches its option.
-    const target = { tabId };
     const resolved = await chrome.debugger.sendCommand(target, "DOM.resolveNode", { backendNodeId: original.backendDOMNodeId });
     if (!resolved?.object?.objectId) throw new Error("Flow's original download action is no longer open");
     const click = await chrome.debugger.sendCommand(target, "Runtime.callFunctionOn", {
@@ -2055,6 +2422,12 @@ async function captureFlowOriginalDownload(tabId, label) {
     if (!download?.result) throw new Error("Flow did not provide its original MP4 after downloading");
     return { base64: download.result, mimeType: "video/mp4" };
   } finally {
+    await chrome.debugger.sendCommand(target, "Input.dispatchKeyEvent", {
+      type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27
+    }).catch(() => {});
+    await chrome.debugger.sendCommand(target, "Input.dispatchKeyEvent", {
+      type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27
+    }).catch(() => {});
     await runInPage((key) => {
       window[key]?.close(null);
       delete window[key];

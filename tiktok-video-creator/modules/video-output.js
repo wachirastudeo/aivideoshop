@@ -34,7 +34,11 @@ export async function downloadVideo(url, productInfo) {
 
   const response = await chrome.runtime.sendMessage({
     type: "DOWNLOAD_VIDEO",
-    payload: { url: targetUrl, filename }
+    payload: {
+      url: targetUrl,
+      filename,
+      ...(productInfo.mediaLabel ? { mediaLabel: productInfo.mediaLabel } : {})
+    }
   });
 
   if (!response?.ok) throw new Error(response?.error || "ดาวน์โหลดวิดีโอไม่สำเร็จ");

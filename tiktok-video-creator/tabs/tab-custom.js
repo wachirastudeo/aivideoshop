@@ -576,7 +576,8 @@ STRICT RIGIDITY & STABILITY LOCK: Realistic motion only. The product must remain
         caption: caption,
         hashtags: normalizeHashtags(hashtagsRaw, 5),
         source: "custom",
-        isImage: flowMode === "image"
+        isImage: flowMode === "image",
+        mediaLabel: flowResult?.mediaLabel || ""
       };
 
       assertNotStopped();

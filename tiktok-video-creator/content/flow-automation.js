@@ -573,7 +573,7 @@ function snapMediaKeys() {
 // the newly generated result.
 function snapDirectTileKeys() {
     const keys = new Set();
-    const hosts = document.querySelectorAll("flow-grid-tile-container, flow-image-tile, [role='gridcell'], article, div[class*='grid-tile']");
+    const hosts = document.querySelectorAll("flow-video-tile, flow-grid-tile-container, flow-image-tile, [role='gridcell'], article, div[class*='grid-tile']");
     for (const host of hosts) {
         const img = host.querySelector('img');
         const key = host.getAttribute('data-tile-id') || img?.getAttribute('data-media-id') || img?.currentSrc || img?.src;
@@ -615,7 +615,15 @@ function getMediaCards() {
 
     return cards;
 }
+function extractUploadedFileName(value = "") {
+    const raw = String(value || "").trim().replace(/^ax:/i, "");
+    if (!raw) return "";
+    const stripped = raw.replace(/^(?:image|photo|upload(?:ed)?|drive_folder_upload)\s*/i, "").trim();
+    const match = stripped.match(/([a-z0-9._-]+\.(?:webp|png|jpe?g|gif|avif|bmp|heic))/i);
+    return match ? match[1] : "";
+}
 function findMediaCard(cardInfo) {
+    if (!cardInfo) return null;
     if (cardInfo.tileId) {
         const matches = [...document.querySelectorAll(`[data-tile-id="${CSS.escape(cardInfo.tileId)}"], [data-media-id="${CSS.escape(cardInfo.tileId)}"]`)];
         if (matches.length > 0) {
@@ -629,6 +637,25 @@ function findMediaCard(cardInfo) {
     if (cardInfo.mediaUrl) {
         const byMedia = [...document.querySelectorAll("img,video")].find(media => (media.currentSrc || media.src) === cardInfo.mediaUrl);
         if (byMedia) return byMedia.closest("[data-tile-id], [draggable='true'], article, button") || byMedia;
+    }
+    const expectedFileName = cardInfo.fileName || extractUploadedFileName(cardInfo.label || cardInfo.key || "");
+    if (expectedFileName) {
+        const byFile = findReadyUploadedFileCard(expectedFileName);
+        if (byFile) return byFile;
+    }
+    const targetLabel = String(cardInfo.label || cardInfo.key || "").trim().toLowerCase();
+    if (targetLabel) {
+        const buttons = typeof queryAllIncludingShadowRoots === "function"
+            ? queryAllIncludingShadowRoots("button")
+            : [...document.querySelectorAll("button")];
+        const matchedButton = buttons.find(button => {
+            if (button.closest?.('[role="alert"], [role="status"]')) return false;
+            const text = elementText(button).trim().toLowerCase();
+            return text && text === targetLabel;
+        });
+        if (matchedButton) {
+            return matchedButton.closest?.("flow-grid-tile-container, flow-image-tile, [data-tile-id], [data-media-id], [draggable='true'], a[href*='/edit/'], article, [role='gridcell']") || matchedButton.parentElement || matchedButton;
+        }
     }
     return null;
 }
@@ -687,9 +714,14 @@ function findFallbackMediaCard(tile, phase = "", tabIcon = "", excludedKeys = ne
     return tabIcon === "drive_folder_upload" ? candidates[0] : candidates[candidates.length - 1];
 }
 function describeMediaCard(el) {
-    const root = el?.closest?.("[data-tile-id], [draggable='true'], a[href*='/edit/'], article, button") || el;
+    const root = el?.closest?.("flow-grid-tile-container, flow-image-tile, [data-tile-id], [data-media-id], [draggable='true'], a[href*='/edit/'], article, [role='gridcell'], button") || el;
     if (!root) return null;
-    const tileId = root.getAttribute?.("data-tile-id") || "";
+    const tileId = root.getAttribute?.("data-tile-id")
+        || root.getAttribute?.("data-media-id")
+        || root.querySelector?.("[data-tile-id]")?.getAttribute?.("data-tile-id")
+        || root.querySelector?.("[data-media-id]")?.getAttribute?.("data-media-id")
+        || root.closest?.("[data-media-id]")?.getAttribute?.("data-media-id")
+        || "";
     const link = root.matches?.('a[href*="/edit/"]') ? root : root.querySelector?.('a[href*="/edit/"]');
     const href = link?.href || "";
     const mediaUrl = getTileMediaUrl(root);
@@ -864,7 +896,7 @@ function findMediaCardRetryButton(cardInfo) {
     }) || null;
 }
 async function retryFailedMediaCard(cardInfo, attempt, maxAttempts, restartGeneration) {
-    const failureReason = extractFlowFailureReason(findMediaCard(cardInfo));
+    const failureReason = extractFlowFailureReason(findMediaCard(cardInfo)) || cardInfo?.failureReason || "";
     if (isProminentPeoplePolicyFailure(failureReason)) {
         log(`Flow ปฏิเสธบุคคลเด่น → สร้างใหม่แบบไม่มีคน (${attempt}/${maxAttempts})...`);
         return restartFailedGeneration(attempt, maxAttempts, restartGeneration, {
@@ -1039,19 +1071,29 @@ function queryAllIncludingShadowRoots(selector, root = document) {
 function findReadyUploadedFileCard(fileName) {
     const expected = String(fileName || "").trim().toLowerCase();
     if (!expected) return null;
+    const matches = [];
     for (const button of queryAllIncludingShadowRoots("button")) {
+        // Ignore transient toast/status notifications and prompt composer chips.
+        if (button.closest?.('[role="alert"], [role="status"]')) continue;
         // A Flow tile lives inside its own component. Its inner button can
         // report a zero-sized rect to the page script despite being visible
         // and actionable in the composed UI, so do not gate this exact
         // filename match on isVisible().
-        if (!elementText(button).trim().toLowerCase().includes(expected)) continue;
+        const text = elementText(button).trim().toLowerCase();
+        if (!text.includes(expected)) continue;
+        if (/(?:uploading|processing|กำลังอัปโหลด|กำลังประมวลผล|\b\d{1,3}\s*%)/i.test(text)) continue;
         // Flow v2 exposes the filename as a button only after its upload has
         // finished. The image can be a sibling in a nested container, so do
         // not require a particular thumbnail hierarchy here.
-        const root = button.closest("[data-tile-id], [draggable='true'], a[href*='/edit/'], article") || button.parentElement || button;
-        return root;
+        const root = button.closest("flow-grid-tile-container, flow-image-tile, [data-tile-id], [data-media-id], [draggable='true'], a[href*='/edit/'], article, [role='gridcell']") || button.parentElement || button;
+        const hasIdentity = Boolean(
+            root.getAttribute?.("data-tile-id")
+            || root.getAttribute?.("data-media-id")
+            || root.querySelector?.("img,[data-tile-id],[data-media-id]")
+        );
+        matches.push({ root, hasIdentity });
     }
-    return null;
+    return (matches.find(item => item.hasIdentity) || matches[0])?.root || null;
 }
 
 function setFileInputFiles(input, fileOrFiles) {
@@ -1459,7 +1501,10 @@ async function uploadImages(dataUrls, waitMs = 400000, fallbackUrls = [], startF
             // attributes. Its exact filename + rendered-image pair is the
             // authoritative upload completion signal.
             const readyFileButton = findReadyUploadedFileCard(file.name);
-            const namedReadyCard = readyFileButton ? describeMediaCard(readyFileButton) : null;
+            const namedReadyCardRaw = readyFileButton ? describeMediaCard(readyFileButton) : null;
+            const namedReadyCard = namedReadyCardRaw && !mediaCardStatus({ ...namedReadyCardRaw, fileName: file.name }).progress
+                ? { ...namedReadyCardRaw, fileName: file.name }
+                : null;
             const readyCards = newlyReadyCards.length
                 ? newlyReadyCards
                 : namedReadyCard && !tiles.some(tile => tile.key === namedReadyCard.key)
@@ -1467,7 +1512,7 @@ async function uploadImages(dataUrls, waitMs = 400000, fallbackUrls = [], startF
                     : readyFallbackCards;
             
             if (readyCards.length > 0) {
-                const card = readyCards[0];
+                const card = { ...readyCards[0], fileName: readyCards[0].fileName || file.name };
                 tiles.push(card);
                 log(`✅ อัปโหลดรูปที่ ${i + 1} สำเร็จ (media=${card.key.slice(0, 12) || "?"})`);
                 imageReady = true;
@@ -1920,38 +1965,51 @@ async function ensureConfig(phase, options = {}) {
         : (options.videoModel || cfg.videoModel || "veo-3.1-lite-low-priority");
 
     log(`ตั้งค่า ${phase === "image" ? "Image" : "Video"} + Aspect Ratio: ${aspectRatio} + Count: ${count}x + Model: ${modelKey}...`);
+    const modeLabel = phase === "image" ? "Image" : "Video";
+    const selectModeOption = async () => (
+        await clickVisibleRadio(modeLabel)
+        || await clickMenuItemByText([modeLabel])
+        || await clickMenuTab(phase === "image" ? "IMAGE" : "VIDEO")
+    );
     const configIsOpen = () => Boolean(document.querySelector('[role="menu"][data-state="open"]')
         || document.querySelector('.settings-content, [class*="settings-content"]')
         || [...document.querySelectorAll('[role="radio"]')].some(isVisible));
-    let configOpened = configIsOpen();
-    for (let attempt = 1; attempt <= 3 && !configOpened; attempt += 1) {
-        const buttons = [...document.querySelectorAll('button')].filter(isVisible);
-        // Prefer Flow's stable accessible name. Generic aspect/mode matches can
-        // accidentally target a button in the prompt or a stale media card.
-        let cfgBtn = findFlowSettingsTrigger();
-        if (!cfgBtn) {
-            cfgBtn = buttons.find(btn => {
-                const i = btn.querySelector("i.google-symbols,i.material-icons");
-                const label = `${btn.textContent || ""} ${btn.getAttribute("aria-label") || ""} ${btn.getAttribute("data-tooltip") || ""}`.toLowerCase();
-                return i?.textContent?.startsWith("crop_") || label.includes("aspect") || label.includes("ratio") || label.includes("mode");
-            });
+    let configOpened = false;
+    let modeSelected = false;
+    for (let attempt = 1; attempt <= 3 && !modeSelected; attempt += 1) {
+        if (attempt > 1 || !configIsOpen()) {
+            if (attempt > 1) {
+                document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+                await sleep(300);
+            }
+            const buttons = [...document.querySelectorAll('button')].filter(isVisible);
+            // Prefer Flow's stable accessible name. Generic aspect/mode matches can
+            // accidentally target a button in the prompt or a stale media card.
+            let cfgBtn = findFlowSettingsTrigger();
+            if (!cfgBtn) {
+                cfgBtn = buttons.find(btn => {
+                    const i = btn.querySelector("i.google-symbols,i.material-icons");
+                    const label = `${btn.textContent || ""} ${btn.getAttribute("aria-label") || ""} ${btn.getAttribute("data-tooltip") || ""}`.toLowerCase();
+                    return i?.textContent?.startsWith("crop_") || label.includes("aspect") || label.includes("ratio") || label.includes("mode");
+                });
+            }
+            if (!cfgBtn) break;
+            log(`เปิดเมนู config (รอบ ${attempt}/3)...`);
+            await humanClick(cfgBtn);
+            const readyEnd = Date.now() + 1800;
+            while (Date.now() < readyEnd && !configIsOpen()) await sleep(100);
         }
-        if (!cfgBtn) break;
-        log(`เปิดเมนู config (รอบ ${attempt}/3)...`);
-        await humanClick(cfgBtn);
-        const readyEnd = Date.now() + 1800;
-        while (Date.now() < readyEnd && !configIsOpen()) await sleep(100);
         configOpened = configIsOpen();
+        if (!configOpened) continue;
+        const optionEnd = Date.now() + 1200;
+        while (Date.now() < optionEnd && !modeSelected) {
+            modeSelected = await selectModeOption();
+            if (!modeSelected) await sleep(150);
+        }
     }
-    const menu = document.querySelector('[role="menu"][data-state="open"]');
     if (!configOpened) {
         throw new Error("เมนู config ไม่เปิด จึงไม่กด Generate");
     }
-    
-    const modeLabel = phase === "image" ? "Image" : "Video";
-    const modeSelected = await clickVisibleRadio(modeLabel)
-        || await clickMenuItemByText([modeLabel])
-        || await clickMenuTab(phase === "image" ? "IMAGE" : "VIDEO");
     if (!modeSelected) throw new Error(`ไม่พบตัวเลือก ${modeLabel} ในเมนู config จึงไม่กด Generate`);
     await sleep(800);
     // Radio semantics are absent in Flow's newer settings UI.  Verification is
@@ -2056,6 +2114,7 @@ async function attachUploadsToPrompt(tiles, tabIcon = "drive_folder_upload", opt
             continue;
         }
         const tileLabel = String(id).slice(0, 12);
+        const attachFileName = tile?.fileName || extractUploadedFileName(tile?.label || tile?.key || "");
         const beforeCount = promptAttachmentCount();
         const result = await waitForMediaCard(tile, {
             tabIcon,
@@ -2067,7 +2126,21 @@ async function attachUploadsToPrompt(tiles, tabIcon = "drive_folder_upload", opt
             allowFallback: options.allowFallback === true
         });
         const el = result.el;
-        if (!el) throw new Error(`ไม่เจอรูป media ${tileLabel} ใน Google Flow`);
+        if (!el) {
+            if (attachFileName) {
+                const axAttach = await chrome.runtime.sendMessage({
+                    type: "FLOW_ATTACH_MEDIA_BY_NAME",
+                    payload: { fileName: attachFileName }
+                }).catch(() => null);
+                if (axAttach?.attached) {
+                    done.add(id);
+                    log(`✅ แนบรูป media ${tileLabel} สำเร็จผ่าน Flow media menu (${done.size}/${target})`);
+                    await jitter(800, 1500);
+                    continue;
+                }
+            }
+            throw new Error(`ไม่เจอรูป media ${tileLabel} ใน Google Flow`);
+        }
         if (result.fallback) {
             log(`⚠️ Flow เปลี่ยน media ID ${tileLabel} ใช้รูปที่พร้อมล่าสุดในแท็บแทน`);
         }
@@ -2077,16 +2150,27 @@ async function attachUploadsToPrompt(tiles, tabIcon = "drive_folder_upload", opt
         const media = el.querySelector("img,video,[role='img']") || el;
 
         // แนบทีละรูป — ยืนยันด้วยจำนวนแนบที่เพิ่มขึ้น (ไม่ใช่แค่ "มีรูปแล้ว")
-        const attached = await addTileToPrompt(media);
+        let attached = await addTileToPrompt(media);
         // Flow can commit the chip asynchronously after the helper's retries;
         // give its Frames editor a final observation window before failing.
         if (!attached) await sleep(1500);
         // Flow may update its AX/Frames attachment buttons after the menu
         // action resolves; accept the attachment once the visible count
         // reaches the number expected for this item.
-        const verifiedCount = promptAttachmentCount();
+        let verifiedCount = promptAttachmentCount();
         const expectedCount = Math.min(target, done.size + 1);
-        const flowConfirmedBatch = target > 1 && flowIngredientButtonCount() >= target;
+        let flowConfirmedBatch = target > 1 && flowIngredientButtonCount() >= target;
+        if (!attached && verifiedCount < expectedCount && !flowConfirmedBatch && attachFileName) {
+            const axAttach = await chrome.runtime.sendMessage({
+                type: "FLOW_ATTACH_MEDIA_BY_NAME",
+                payload: { fileName: attachFileName }
+            }).catch(() => null);
+            if (axAttach?.attached) {
+                attached = true;
+                verifiedCount = promptAttachmentCount();
+                flowConfirmedBatch = target > 1 && flowIngredientButtonCount() >= target;
+            }
+        }
         if (!attached && verifiedCount < expectedCount && !flowConfirmedBatch) {
             throw new Error(`เลือกภาพแล้ว แต่กด Add to prompt ไม่สำเร็จ (media=${tileLabel})`);
         }
@@ -3156,7 +3240,7 @@ async function waitForResult(phase, options = {}) {
         // Direct selector for the current Flow v2 tile markup. This runs
         // before the legacy card parser, which can miss Angular/Lit tile hosts.
         const tileContainers = [
-            ...document.querySelectorAll("flow-grid-tile-container, flow-image-tile, [role='gridcell'], article, div[class*='grid-tile']")
+            ...document.querySelectorAll("flow-video-tile, flow-grid-tile-container, flow-image-tile, [role='gridcell'], article, div[class*='grid-tile']")
         ];
         let skippedUploadedImage = false;
         for (const host of tileContainers) {
@@ -3217,7 +3301,7 @@ async function waitForResult(phase, options = {}) {
         const cdpIsOldMedia = phase === "video" && (isPreGenerationMediaKey(cdpResult?.mediaUrl) || isPreGenerationMediaKey(cdpResult?.thumbnailUrl));
         if (cdpResult?.found && cdpResult.mediaUrl && !cdpIsOldMedia) {
             log("✅ พบ URL ผลลัพธ์จาก Flow ผ่าน accessibility/CDP bridge");
-            return { tileId: cdpResult.key, mediaUrl: cdpResult.mediaUrl, key: cdpResult.key };
+            return { tileId: cdpResult.key, mediaUrl: cdpResult.mediaUrl, key: cdpResult.key, label: cdpResult.label || "" };
         }
 
         const newCards = getMediaCards()
@@ -3249,6 +3333,10 @@ async function waitForResult(phase, options = {}) {
                 failedResult = mediaCardFailureMessage(card, status);
                 failedCard = card;
             }
+        }
+        if (!failedResult && !hasActiveGeneration && cdpResult?.failed && cdpResult.failureReason) {
+            failedResult = cdpResult.failureReason;
+            failedCard = { key: "cdp:failed", failureReason: cdpResult.failureReason };
         }
         if (failedResult) {
             pendingFailure = failedResult;
