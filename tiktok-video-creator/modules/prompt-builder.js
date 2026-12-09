@@ -32,6 +32,14 @@ export const VIDEO_STYLES = [
     fragment: "authentic hands-on product review led by close product-use action, hands and product dominant, presenter face secondary and never the opening shot, off-screen Thai voiceover, no on-screen speech, no lip movement, natural everyday setting"
   },
   {
+    id: "candid-activity",
+    emoji: "🎬",
+    name: "ทำกิจกรรม / ใช้งานจริง",
+    description: "คนใช้สินค้าทำกิจกรรมจริงตามธรรมชาติ ไม่มองกล้อง ไม่หันมาพูดหรือขายของ ใช้เสียงพากย์หรือเพลงประกอบ",
+    shotPattern: "[บรรยากาศขณะทำกิจกรรมจริง] → [ใช้งานสินค้าตามธรรมชาติ] → [มุมใกล้เห็นสินค้าชัดขณะใช้งาน]",
+    fragment: "candid real-life activity lifestyle video, natural third-person observer perspective, fictional adult Thai person genuinely using the exact product during an everyday activity, eyes focused naturally on the activity or product, strictly never looking at the camera, never speaking to camera, no lip movement, no sales presentation, authentic natural daylight"
+  },
+  {
     id: "lifestyle",
     emoji: "💃",
     name: "Lifestyle",
@@ -146,6 +154,7 @@ export function getSelectableVideoStyles() {
 }
 
 export const TEXT_FONT_STYLES = {
+  "promo-banner": "high-impact Thai commercial promo banner: a full-width semi-transparent dark black horizontal band (55–65% opacity spanning edge-to-edge) with a centered solid vibrant crimson-red rectangular box (#D61F26, clean sharp corners) containing huge ultra-bold white modern Thai sans-serif headline text, and crisp bold white modern Thai sans-serif subheadline text centered directly below the red box inside the dark band; flat clean commercial graphic with zero doodles or stickers",
   handwriting: "cute Thai handwritten-style text in white with a soft shadow",
   "bold-modern": "cute bold modern rounded-sans style Thai text in white with a strong drop shadow",
   "neon-glow": "cute rounded glowing neon sign style Thai text with a vibrant outer glow",
@@ -260,8 +269,8 @@ const CAMERA_FRAMING_DIRECTIONS = {
 
 const FASHION_SELFIE_FRAMING_DIRECTIONS = {
   full_body: {
-    image: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a full-body shot from the top of the head to the feet. Show the exact reference garment head-to-toe, including the complete outfit, full legs, feet, and footwear with comfortable space around the body.",
-    video: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a full-length head-to-toe shot. Keep the complete outfit, full legs, feet, footwear, and phone visible and sharp throughout every scene.",
+    image: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a full-body shot from the top of the head to the feet. Show the exact reference garment head-to-toe, including the complete outfit, full legs, feet, and footwear with comfortable space around the body. Keep the camera comfortably stepped back with generous headroom and visible scenic surroundings; never shoot close-up or crop above the waist.",
+    video: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a full-length head-to-toe shot. Keep the complete outfit, full legs, feet, footwear, and phone visible and sharp throughout every scene. Stand the camera well back with generous breathing room and visible scenic surroundings; strictly never shoot close-up, chest-up, shoulder-up, or zoom in above the waist.",
     shotPlan: "MANDATORY SIMPLE SHOT PLAN: Scene 1 is a stable full-body front view with the model already holding the phone over her face. Scene 2 is a very slow, small left-to-right pan that keeps the complete outfit, feet, and phone visible. Scene 3 returns to a stable full-body hero view for garment inspection.",
     cropRule: "Do not zoom into the face or crop out the lower body."
   },
@@ -272,10 +281,10 @@ const FASHION_SELFIE_FRAMING_DIRECTIONS = {
     cropRule: "Keep the camera framed from the waist to the feet in every scene; do not widen to show the head or upper torso."
   },
   half_body: {
-    image: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a medium half-body shot framed from the top of the head to the waist. Keep the phone, shoulders, torso, arms, hands, and upper garment clearly visible. Do not show the legs or feet. Never generate a full-body, full-length, or head-to-toe composition.",
-    video: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a medium half-body shot framed from the top of the head to the waist. Keep the phone, shoulders, torso, arms, hands, and upper garment visible and sharp throughout every scene. Do not show the legs or feet, and never switch to a full-body or head-to-toe shot.",
+    image: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a medium half-body shot framed from the top of the head to the waist. Keep the phone, shoulders, torso, arms, hands, and upper garment clearly visible with comfortable camera distance, generous headroom, and visible scenic surroundings. Never shoot a tight close-up, chest-up, or shoulder-up crop. Do not show the legs or feet. Never generate a full-body, full-length, or head-to-toe composition.",
+    video: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a medium half-body shot framed from the top of the head to the waist. Keep the phone, shoulders, torso, arms, hands, and upper garment visible and sharp throughout every scene with comfortable camera distance, generous headroom, and visible scenic surroundings. Strictly never shoot a tight close-up, chest-up, or shoulder-up crop, and never zoom in closer than waist-up. Do not show the legs or feet, and never switch to a full-body or head-to-toe shot.",
     shotPlan: "MANDATORY SIMPLE SHOT PLAN: Scene 1 is a stable half-body front view with the model already holding the phone over her face. Scene 2 is a very slow, small left-to-right pan that keeps the phone, hands, torso, and upper garment visible. Scene 3 returns to a stable half-body hero view for garment inspection.",
-    cropRule: "Keep the camera framed from the top of the head to the waist in every scene; do not widen to show the lower body or feet."
+    cropRule: "Keep the camera framed from the top of the head to the waist in every scene; do not zoom in closer than waist-up and do not widen to show the lower body or feet."
   },
   medium_shot: {
     image: "HIGHEST PRIORITY FASHION SELFIE CAMERA FRAMING LOCK: Use a medium shot framed from the top of the head to mid-torso. Keep the phone, upper body, hands, and upper garment clearly visible with natural breathing room. Do not show the lower body or feet. Never generate a full-body or head-to-toe composition.",
@@ -292,7 +301,11 @@ const FASHION_SELFIE_FRAMING_DIRECTIONS = {
 };
 
 function resolveFashionSelfieFraming(settings = {}) {
-  return FASHION_SELFIE_FRAMING_DIRECTIONS[String(settings?.cameraFraming || "")] || FASHION_SELFIE_FRAMING_DIRECTIONS.full_body;
+  const requested = String(settings?.cameraFraming || "");
+  if (settings?.generationProvider === "meta-ai" && ["medium_shot", "close_up"].includes(requested)) {
+    return FASHION_SELFIE_FRAMING_DIRECTIONS.half_body;
+  }
+  return FASHION_SELFIE_FRAMING_DIRECTIONS[requested] || FASHION_SELFIE_FRAMING_DIRECTIONS.full_body;
 }
 
 function isLowerBodyGarment(text = "") {
@@ -342,10 +355,11 @@ function fashionSelfieImageDirection(presenter, settings = {}, productText = "")
   const modelLabel = fashionSelfieModelLabel(presenter, isPlusSize);
   const framing = resolveFashionSelfieFramingForProduct(productText, settings);
   const plusSizeRule = isPlusSize ? ` ${PLUS_SIZE_MODEL_MANDATE}` : "";
+  const textEnabled = settings?.textEnabled === true || settings?.textEnabled === "true";
   if (settings?.cameraFraming === "lower_body") {
     return `LOWER-BODY GARMENT SHOWCASE MODE: Create one realistic vertical 9:16 lower-body garment photograph of a ${modelLabel} from the waist to the feet. ${framing.image} This is not a selfie: do not include a smartphone, mirror, selfie pose, hands, or face. Keep the exact lower garment as the only visual hero.${plusSizeRule}`;
   }
-  return `FASHION SELFIE MODE: Create one realistic vertical 9:16 fashion photograph of a ${modelLabel} standing naturally in an effortless, stylish OOTD outfit selfie pose, holding a sleek modern smartphone with one hand naturally at chin/face height so the smartphone must fully cover and obscure the face and facial features while keeping the body posture relaxed and realistic. ${framing.image} The model is WEARING the exact reference outfit on-body (do NOT hold the garment in hands, do NOT lay the clothes flat on the floor or surface, no review holding). MANDATORY MODEL LOOK DIFFERENTIATION (นางแบบทรงผม สีผม และหน้าตาห้ามเหมือนภาพสินค้าเด็ดขาด ยิ่งต่างยิ่งดี): Hairstyle and hair color must be completely different from any person or model in the reference image (ทรงผมต้องไม่เหมือนภาพในสินค้าเด็ดขาด สีผมก็ต้องไม่เหมือนเด็ดขาด ให้ต่างไปเลยยิ่งดี). Mandate a distinct contrasting hairstyle: sleek high ponytail, neat straight bob cut, or hair bun with natural deep jet-black hair; strictly NO sunglasses on head. Facial appearance must be completely distinct and not similar (หน้าตาต่างไปไม่คล้ายเลยยิ่งดี). Do not show eyes, nose, mouth, or identifiable facial details. Keep the model front-facing, gracefully posed, and modestly dressed so the garment is easy to inspect. This is a privacy-preserving outfit showcase: no face reveal, no extra people, no text, no logos added to the phone, and no mirror distortion.${plusSizeRule}`;
+  return `FASHION SELFIE MODE: Create one realistic vertical 9:16 fashion photograph of a ${modelLabel} standing naturally in an effortless, stylish OOTD outfit selfie pose, holding a sleek modern smartphone with one hand naturally at chin/face height so the smartphone must fully cover and obscure the face and facial features while keeping the body posture relaxed and realistic. ${framing.image} The model is WEARING the exact reference outfit on-body (do NOT hold the garment in hands, do NOT lay the clothes flat on the floor or surface, no review holding). MANDATORY MODEL LOOK DIFFERENTIATION (นางแบบทรงผม สีผม และหน้าตาห้ามเหมือนภาพสินค้าเด็ดขาด ยิ่งต่างยิ่งดี): Hairstyle and hair color must be completely different from any person or model in the reference image (ทรงผมต้องไม่เหมือนภาพในสินค้าเด็ดขาด สีผมก็ต้องไม่เหมือนเด็ดขาด ให้ต่างไปเลยยิ่งดี). Mandate a distinct contrasting hairstyle: sleek high ponytail, neat straight bob cut, or hair bun with natural deep jet-black hair; strictly NO sunglasses on head. Facial appearance must be completely distinct and not similar (หน้าตาต่างไปไม่คล้ายเลยยิ่งดี). Do not show eyes, nose, mouth, or identifiable facial details. Keep the model front-facing, gracefully posed, and modestly dressed so the garment is easy to inspect. This is a privacy-preserving outfit showcase: no face reveal, no extra people, ${textEnabled ? "keep the enabled Thai text overlay cleanly in empty background space away from the phone and outfit," : "no text,"} no logos added to the phone, and no mirror distortion.${plusSizeRule}`;
 }
 
 function fashionSelfieVideoDirection(presenter, settings = {}, productText = "") {
@@ -353,13 +367,26 @@ function fashionSelfieVideoDirection(presenter, settings = {}, productText = "")
   const modelLabel = fashionSelfieModelLabel(presenter, isPlusSize);
   const framing = resolveFashionSelfieFramingForProduct(productText, settings);
   const plusSizeRule = isPlusSize ? ` ${PLUS_SIZE_MODEL_MANDATE}` : "";
+  const textEnabled = settings?.textEnabled === true || settings?.textEnabled === "true";
   if (settings?.cameraFraming === "lower_body") {
     return `LOWER-BODY GARMENT SHOWCASE MODE: Use one consistent ${modelLabel} in a waist-to-feet lower-body garment video. ${framing.video} This is not a selfie: do not include a smartphone, mirror, selfie pose, hands, or face. Keep the exact lower garment as the only visual hero.${plusSizeRule}`;
   }
-  return `FASHION SELFIE MODE — PRIVACY-PRESERVING OUTFIT SHOWCASE: Use one consistent ${modelLabel} standing still in an authentic, effortless OOTD fashion outfit selfie pose, WEARING the exact reference outfit on-body throughout the entire video. ${framing.video} The model holds a sleek modern smartphone with one hand naturally at chin/face height throughout the entire clip, and the phone must fully cover the face in every frame with a relaxed, natural arm posture (elbow resting down comfortably close to body, natural grip); never reveal eyes, nose, mouth, facial features, or an identifiable face. MANDATORY MODEL LOOK DIFFERENTIATION (นางแบบทรงผม สีผม และหน้าตาห้ามเหมือนภาพสินค้าเด็ดขาด ยิ่งต่างยิ่งดี): The model's hairstyle and hair color MUST be completely different from any person or model shown in the reference/product image (ทรงผมต้องไม่เหมือนภาพในสินค้าเด็ดขาด สีผมก็ต้องไม่เหมือนเด็ดขาด ให้ต่างไปเลยยิ่งดี). Mandate a distinct high-contrast hairstyle: sleek high ponytail (มัดรวบหางม้าสูง), neat straight bob cut (ผมบ๊อบสั้นตรง), neat hair bun (เกล้าผมมวย), or sleek straight hair (ผมตรงเรียบ) with natural deep jet-black hair (ผมสีดำสนิทธรรมชาติ); strictly FORBID wavy shoulder-length curls matching the reference; strictly NO sunglasses or glasses on the head. Strictly forbid matching the reference person's face, hair style, or hair color; the overall appearance must be completely different and not similar at all (หน้าตาและรูปลักษณ์ต่างไปไม่คล้ายเลยยิ่งดี). Strictly no holding the product in hands to review (review holding is for UGC mode only), no laying clothes flat on the floor. The exact reference garment is the hero: preserve its silhouette, fit, length, fabric, colors, pattern, seams, and printed artwork exactly. Keep the model front-facing, gracefully posed, modestly dressed, and physically stable. No talking, lip-sync, waving, walking, turning around, outfit changes, extra people, mirror distortion, or added text. Use only minimal natural posture movement and a slow, subtle left-to-right smartphone-camera pan with a very small handheld micro-sway.${plusSizeRule}`;
+  return `FASHION SELFIE MODE — PRIVACY-PRESERVING OUTFIT SHOWCASE: Use one consistent ${modelLabel} standing still in an authentic, effortless OOTD fashion outfit selfie pose, WEARING the exact reference outfit on-body throughout the entire video. ${framing.video} The model holds a sleek modern smartphone with one hand naturally at chin/face height throughout the entire clip, and the phone must fully cover the face in every frame with a relaxed, natural arm posture (elbow resting down comfortably close to body, natural grip); never reveal eyes, nose, mouth, facial features, or an identifiable face. MANDATORY MODEL LOOK DIFFERENTIATION (นางแบบทรงผม สีผม และหน้าตาห้ามเหมือนภาพสินค้าเด็ดขาด ยิ่งต่างยิ่งดี): The model's hairstyle and hair color MUST be completely different from any person or model shown in the reference/product image (ทรงผมต้องไม่เหมือนภาพในสินค้าเด็ดขาด สีผมก็ต้องไม่เหมือนเด็ดขาด ให้ต่างไปเลยยิ่งดี). Mandate a distinct high-contrast hairstyle: sleek high ponytail (มัดรวบหางม้าสูง), neat straight bob cut (ผมบ๊อบสั้นตรง), neat hair bun (เกล้าผมมวย), or sleek straight hair (ผมตรงเรียบ) with natural deep jet-black hair (ผมสีดำสนิทธรรมชาติ); strictly FORBID wavy shoulder-length curls matching the reference; strictly NO sunglasses or glasses on the head. Strictly forbid matching the reference person's face, hair style, or hair color; the overall appearance must be completely different and not similar at all (หน้าตาและรูปลักษณ์ต่างไปไม่คล้ายเลยยิ่งดี). Strictly no holding the product in hands to review (review holding is for UGC mode only), no laying clothes flat on the floor. The exact reference garment is the hero: preserve its silhouette, fit, length, fabric, colors, pattern, seams, and printed artwork exactly. Keep the model front-facing, gracefully posed, modestly dressed, and physically stable. No talking, lip-sync, waving, walking, turning around, outfit changes, extra people, or mirror distortion${textEnabled ? " (display the enabled Thai text overlay cleanly in empty background space)" : ", or added text"}. Use only minimal natural posture movement and a slow, subtle left-to-right smartphone-camera pan with a very small handheld micro-sway.${plusSizeRule}`;
 }
 
 const FASHION_SELFIE_BACKGROUND_QUALITY_LOCK = "FASHION SELFIE BACKGROUND QUALITY LOCK: Use an elegant, believable lifestyle setting with clean architecture, soft natural daylight, subtle layered depth, a calm neutral palette, and an uncluttered floor. Keep the background beautiful but secondary to the outfit. Do not use a generic gray studio, messy bedroom, crowded street, storefront, harsh neon, random furniture, visible wall text, logos, watermark, extra people, or mirror-selfie distortion. Add only a few restrained decor details that naturally fit the garment.";
+const META_FASHION_SELFIE_DISTANCE_LOCK = "META FASHION SELFIE CAMERA DISTANCE LOCK (ห้ามถ่ายใกล้เกินไป อย่างน้อยต้องครึ่งตัวขึ้นไป): Keep the camera comfortably stepped back to show AT LEAST half-body (from above the head down to the waist/hips) or full-body, with generous headroom and the scenic location clearly visible around the model. Strictly FORBID tight close-ups, arm's-length face-filling selfies, chest-up or shoulder-up crops, or zooming in closer than waist-up in any scene.";
+const META_FASHION_SELFIE_SCENIC_LOCK = "META FASHION SELFIE SCENIC LOCATION LOCK (สถานที่สวยๆ): Use a genuinely gorgeous, sunlit, photogenic editorial location with refined architecture, lush greenery or warm golden daylight, and dreamy layered depth — never a plain blank wall, dull indoor room, or cramped bedroom.";
+const META_FASHION_SELFIE_SCENIC_LOCATIONS = [
+  "sunlit European-style garden cafe terrace with arched stone doorway, blooming greenery, warm travertine paving, and soft golden daylight",
+  "scenic luxury boutique resort veranda overlooking a tropical garden and turquoise pool, with cream limestone arches, breezy linen drapes, and sunlit palms",
+  "gorgeous sunlit Parisian-style architectural atrium with tall arched French windows, warm golden sunlight, herringbone oak floor, and sculpted indoor olive tree",
+  "picturesque botanical glasshouse conservatory walkway with white iron-and-glass arches, cascading sunlit greenery, blooming orchids, and clean stone path",
+  "chic golden-hour rooftop garden terrace with cream travertine planters, ornamental grasses, soft sunset glow, and softly blurred skyline bokeh",
+  "stunning Mediterranean sunlit villa courtyard with whitewashed stucco arches, vibrant bougainvillea blossoms, warm limestone paving, and breezy daylight",
+  "upscale designer cafe courtyard with sculpted travertine arches, warm wood accents, sunlit garden greenery, and tranquil reflecting water behind",
+  "elegant sunlit luxury hotel lobby atrium with soaring travertine columns, grand sunlit windows, fresh floral arrangement, and airy editorial depth"
+];
 
 function resolveFashionSelfieLocation(productInfo = {}, settings = {}, auto = null) {
   const resolvedAuto = auto || resolveAutoSettings(productInfo, settings);
@@ -379,6 +406,9 @@ function resolveFashionSelfieLocation(productInfo = {}, settings = {}, auto = nu
   }
   if (isCampingOutdoorProduct(productText) || isOutdoorRideProduct(productText) || /(?:outdoor|เดินป่า|เดินเขา|แคมป์|กีฬา|ออกกำลังกาย|ฟิตเนส|วิ่ง|fitness|workout|exercise|gym|hiking|running|athletic)/i.test(productText)) {
     return inferRequiredProductLocation(productInfo);
+  }
+  if (settings?.generationProvider === "meta-ai") {
+    return pickProductLocationVariant(productInfo, META_FASHION_SELFIE_SCENIC_LOCATIONS, "meta-fashion-selfie-scenic");
   }
   if (/(กระเป๋า|เป้|กระเป๋าถือ|กระเป๋าสะพาย|กระเป๋าสตางค์|แว่นตา|แว่นกันแดด|นาฬิกา|สมาร์ทวอทช์|สายรัดข้อมือ|สายนาฬิกา|เครื่องประดับ|bag|backpack|wallet|purse|tote|handbag|crossbody|glasses|sunglasses|jewelry|watch|smartwatch|smartband|wristband|accessory)/i.test(productText)) {
     return pickProductLocationVariant(productInfo, [
@@ -831,6 +861,8 @@ const SPEECH_DIRECTION = "CONTINUOUS CLIP NARRATION, NATURAL UNHURRIED TEMPO & Z
 const MULTI_SCENE_EXECUTION_LOCK = "MANDATORY TWO-SCENE EDIT: Render exactly 2 scenes in 8s, about 4s each, with one clean hard cut near 4s. Change angle/action once; keep the same product and presenter. No extra cuts, collage, split screen, morph, or repeated scene.";
 const VOICEOVER_DIRECTION = "Add a clear, natural Thai off-screen voiceover narration speaking at a comfortable, unhurried pace (no visible person). All spoken audio must be in Thai.";
 const REVIEW_VOICEOVER_STYLE_DIRECTION = "REVIEW WITH OVERDUB STYLE LOCK: This mode is a hands-on product-use review, not a talking-head intro. Open with a close-up of hands picking up, opening, holding, or using the product; the product and hands must dominate the first shot and the face must not be the opening subject. Use multiple practical angles and real interaction before any optional brief face shot. The presenter is a SILENT ACTOR only: must not speak to camera, mouth words, lip-sync, or move the lips at all while the Thai voiceover plays. Use the voice as a separate off-screen overdub. Keep any visible facial expression relaxed and closed-mouth.";
+const CANDID_ACTIVITY_STYLE_DIRECTION = "CANDID REAL-LIFE ACTIVITY MODE (โหมดทำกิจกรรม / ใช้งานจริง — ห้ามมองกล้อง ห้ามหันมาพูดเด็ดขาด): Film from an authentic third-person candid observer perspective, quietly capturing a person naturally living their day and genuinely using or wearing the exact reference product in a real-life activity suited to this product (e.g., walking/jogging/commuting, relaxing in a cafe or garden, brewing and sipping a drink, working at a desk, cooking, tidying at home, carrying a bag on a stroll, applying skincare naturally). STRICT CANDID SILENT-ACTOR LOCK: The person is completely absorbed in the activity — strictly NEVER look into the camera lens, NEVER make eye contact with the viewer, NEVER turn toward the camera to present or hold up the product like an ad, NEVER speak on camera, NEVER open the mouth to talk, and NEVER lip-sync. Keep facial expressions natural, relaxed, and closed-mouth. Keep the exact reference product clearly visible in authentic real-world use at true scale throughout the video.";
+const CANDID_ACTIVITY_IMAGE_DIRECTION = "CANDID REAL-LIFE ACTIVITY STILL LOCK: Capture a natural candid third-person moment of the person genuinely using or wearing the exact reference product during a realistic everyday activity. Their gaze and attention stay naturally on the activity or surroundings — NEVER looking directly into the camera, NEVER posing to pitch the product, and mouth naturally closed (not talking).";
 const NO_WOW_DIRECTION = "STRICT WORD EXCLUSION: The Thai word \"ว้าว\" MUST NEVER appear in spoken dialogue, voiceover, subtitles, captions, or any newly generated on-screen text. Use natural product-specific wording instead. Preserve only text that physically exists on the product reference.";
 const SPEECH_PRODUCT_TITLE_EXCLUSION = "STRICT SPOKEN PRODUCT TITLE EXCLUSION: Never read or repeat the full product title verbatim. Never speak any SKU, product ID, catalog code or other code/number list from metadata or the reference. Use only a short Thai product type and verified facts.";
 
@@ -1221,17 +1253,99 @@ export function resolveClipText(productInfo, settings = {}) {
   return phrase;
 }
 
+function buildDefaultThaiVoiceoverLine(productInfo = {}, settings = {}, auto = {}) {
+  const polite = auto?.presenter === "man" ? "ครับ" : "ค่ะ";
+  const cleanText = (val) => stripForbiddenVideoWords(
+    stripPriceText(sanitizePolicySensitiveText(String(val || "")))
+  )
+    .replace(/(?:สวัสดี(?:ครับ|ค่ะ)?|หวัดดี(?:ครับ|ค่ะ)?|\bhello\b|\bhi\b)/gi, " ")
+    .replace(/\b[A-Za-z0-9][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*\b/g, " ")
+    .replace(/\d+(?:\.\d+)?\s*%?/g, " ")
+    .replace(/[•|·/\\()[\]{}"'`~!@#$%^&*_+=<>?]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const clipPhrase = cleanText(settings?.clipText);
+  if (clipPhrase && /[\u0E00-\u0E7F]/.test(clipPhrase) && clipPhrase.length >= 6 && clipPhrase.length <= 36) {
+    return /ครับ|ค่ะ|นะ/.test(clipPhrase)
+      ? clipPhrase
+      : `ตัวนี้${clipPhrase}เลย${polite}`;
+  }
+
+  const rawProductText = `${getVisualProductName(productInfo)} ${productInfo.name || ""} ${productInfo.category || ""} ${productInfo.highlights || ""}`;
+  const highlightLines = String(productInfo.highlights || "")
+    .split(/[\n•,;]+/)
+    .map(cleanText)
+    .filter((line) => /[\u0E00-\u0E7F]/.test(line) && line.length >= 6 && line.length <= 28 && !/เน้นจุดเด่น|ประโยชน์ที่ลูกค้า|สินค้านี้/.test(line));
+
+  if (highlightLines.length) {
+    const best = highlightLines[0];
+    return /ครับ|ค่ะ|นะ/.test(best) ? best : `ตัวนี้${best}เลย${polite}`;
+  }
+
+  if (isFootwearProduct(productInfo)) {
+    return `คู่นี้ทรงสวย น้ำหนักเบา เดินสบายเท้ามากเลย${polite}`;
+  }
+  if (isClothingProduct(rawProductText)) {
+    return `ตัวนี้ทรงสวย ผ้านุ่ม ใส่สบาย ดูดีมากเลย${polite}`;
+  }
+  if (/(กระบอกน้ำ|แก้วน้ำ|ขวดน้ำ|แก้วเก็บความเย็น|tumbler|bottle)/i.test(rawProductText)) {
+    return `ใบนี้ดีไซน์สวย พกพาสะดวก ใช้งานดีมากเลย${polite}`;
+  }
+  if (/(กระเป๋า|เป้|bag|backpack|wallet|tote|handbag)/i.test(rawProductText)) {
+    return `ใบนี้ดีไซน์สวย แมตช์ง่าย ใช้งานได้ทุกวันเลย${polite}`;
+  }
+  return `ตัวนี้ดีไซน์สวย ใช้งานง่าย ตอบโจทย์มากเลย${polite}`;
+}
+
+function buildPromoBannerOverlayDirection(settings = {}, { isVideo = false } = {}) {
+  const promoText = stripForbiddenVideoWords(sanitizeText(String(settings?.promotionText || "").trim()));
+  const clipText = stripForbiddenVideoWords(sanitizeText(String(settings?.clipText || "").trim()));
+  const rawPos = compactPromptText(settings?.textPosition, 40);
+  const position = !rawPos || /^Auto$/i.test(rawPos)
+    ? "Center / lower-middle horizontal band (across the middle-lower area, never covering the person's face)"
+    : rawPos;
+  const timing = isVideo
+    ? "starting immediately from the very first frame (0s) and staying cleanly visible and steady across every scene over active moving video footage (not a frozen title card)"
+    : "clearly legible and centered across the image";
+  const layoutBase = `RED-BLACK PROMO BANNER GRAPHIC DESIGN (พาดหัวแถบแดง-ดำ): Render a full-width semi-transparent dark charcoal/black horizontal strip (55–65% opacity, spanning edge-to-edge across the entire 9:16 width) at ${position}, ${timing}. Inside this dark translucent strip, horizontally centered, place a bold solid vibrant crimson-red rectangular box (#D61F26, clean straight edges, generous padding) with HUGE ultra-bold crisp white modern geometric Thai sans-serif text`;
+
+  if (promoText && clipText) {
+    return `${layoutBase} reading EXACTLY "${promoText}", and directly underneath the red box (still inside the dark translucent full-width strip) place centered bold crisp white modern Thai sans-serif subheadline text reading EXACTLY "${clipText}". Render every Thai consonant, vowel, and tone mark with flawless accuracy and crisp edges. Clean flat commercial graphic only — strictly NO cute doodles, NO stickers, NO extra badges, NO watermarks, and NO additional text.`;
+  }
+  if (promoText) {
+    return `${layoutBase} reading EXACTLY "${promoText}", and directly underneath the red box (still inside the dark translucent full-width strip) place ONE short, bold crisp white modern Thai sans-serif product-benefit subheadline (3–5 Thai words matching this product, never mentioning a baht price). Render every Thai consonant, vowel, and tone mark with flawless accuracy. Clean flat commercial graphic only — strictly NO cute doodles, NO stickers, NO watermarks, and NO dialogue subtitles.`;
+  }
+  if (clipText) {
+    return `${layoutBase} reading EXACTLY "${clipText}" (do NOT invent any fake discount percentage or price). Render every Thai consonant, vowel, and tone mark with flawless accuracy. Clean flat commercial graphic only — strictly NO cute doodles, NO stickers, NO watermarks, and NO additional text.`;
+  }
+  return `${layoutBase} with ONE short punchy Thai headline (2–4 Thai words matching this product, never inventing a fake price or discount) inside the red box, and ONE short crisp white Thai benefit subheadline (3–5 Thai words) centered directly underneath inside the dark translucent strip. Render every Thai character with flawless spelling and tone marks. Clean flat commercial graphic only — strictly NO cute doodles, NO stickers, NO watermarks, and NO dialogue subtitles.`;
+}
+
 function stripForbiddenVideoWords(value) {
   return String(value || "").replace(/ว้าว/gi, "").replace(/\s+/g, " ").trim();
 }
 
+function stripPriceText(value) {
+  return String(value || "")
+    .replace(/\d[\d,]*(?:\.\d+)?\s*[-–]\s*\d[\d,]*(?:\.\d+)?\s*(?:บาท|บ\.|thb|baht|\.-)/gi, " ")
+    .replace(/[฿$]\s*\d[\d,]*(?:\.\d+)?(?:\s*[-–]\s*[฿$]?\s*\d[\d,]*(?:\.\d+)?)?/gi, " ")
+    .replace(/\b(?:thb|usd)\s*\d[\d,]*(?:\.\d+)?(?:\s*[-–]\s*\d[\d,]*(?:\.\d+)?)?/gi, " ")
+    .replace(/\d[\d,]*(?:\.\d+)?\s*(?:บาท|บ\.|thb|baht|\.-)/gi, " ")
+    .replace(/(?:ราคา(?:เริ่มต้น|พิเศษ|โปร(?:โมชั่น)?|ปกติ|เต็ม|ส่ง|ปลีก|ถูก|เบาๆ?|ดี|น่ารัก|ประหยัด|จับต้องได้|เพียง|แค่)?\s*(?:\d[\d,]*(?:\.\d+)?(?:\s*[-–]\s*\d[\d,]*(?:\.\d+)?)?)?|คุ้มราคา|หลัก(?:สิบ|ร้อย|พัน)|แบงค์(?:แดง|เขียว|ม่วง|เทา)|ไม่ถึง(?:ร้อย|พัน)|(?:ลดราคา|ส่วนลด|โปรโมชั่น|โปรฯ|แฟลชเซล|flash\s*sale)\s*(?:\d+(?:\.\d+)?\s*%?)?|\b(?:price|prices|pricing|discount|discounts|discounted|cheapest|cheap|affordable|promo|promotion|flash\s*sale)\b(?:\s*:?\s*\d[\d,]*(?:\.\d+)?%?)?)/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,.;:|•\-–]+|[\s,.;:|•\-–]+$/g, "")
+    .trim();
+}
+
 function buildProductIdentityLock(productInfo = {}, identityName = "") {
-  const productName = compactPromptText(
+  const rawName = compactPromptText(
     sanitizePolicySensitiveText(
       identityName || getVisualProductName(productInfo)
     ),
     180
   );
+  const productName = stripPriceText(rawName) || rawName;
   if (!productName) return "";
   const stableProductName = stripStructuralVariantCounts(productName);
 
@@ -1366,7 +1480,8 @@ export function buildImagePrompt(productInfo, settings = {}) {
   // Remove the old rule that lets a title force the product's visible shape.
   const identityLock = buildProductIdentityLock(productInfo);
   const visualName = getVisualProductName(productInfo);
-  const sourceName = stripStructuralVariantCounts(compactPromptText(sanitizePolicySensitiveText(visualName), 180));
+  const rawSourceName = stripStructuralVariantCounts(compactPromptText(sanitizePolicySensitiveText(visualName), 180));
+  const sourceName = stripPriceText(rawSourceName) || rawSourceName;
   const fullText = `${sourceName} ${productInfo.name || ""} ${productInfo.category || ""} ${productInfo.highlights || ""} ${productInfo.structureAdvice || ""}`;
   const apparelDisplayDirection = isClothingProduct(fullText) || isUnderwearOrIntimateProduct(fullText) ? APPAREL_UNFOLDED_DISPLAY_LOCK : "";
   const isScreenless = isScreenlessWristbandProduct(visualName) || isScreenlessWristbandProduct(fullText);
@@ -1407,7 +1522,7 @@ function buildImagePromptFromMetadata(productInfo, settings = {}) {
   const auto = resolveAutoSettings(productInfo, settings);
   const visualProductName = getVisualProductName(productInfo);
   const productName = generationProductName(visualProductName, productInfo.category) || "the attached product";
-  const details = compactPromptText(sanitizePolicySensitiveText(productInfo.highlights || ""), 100).replace(/[^\x00-\x7F]/g, "").trim();
+  const details = stripPriceText(compactPromptText(sanitizePolicySensitiveText(productInfo.highlights || ""), 100)).replace(/[^\x00-\x7F]/g, "").trim();
   const analysisDirection = buildAnalysisDirection(productInfo);
   const categoryDirection = buildCategoryFidelityDirection(withSelectedProductType(productInfo, settings));
   const productText = `${visualProductName} ${productInfo.name || ""} ${productInfo.category || ""} ${productInfo.highlights || ""}`;
@@ -1505,13 +1620,19 @@ function buildImagePromptFromMetadata(productInfo, settings = {}) {
     peopleDirection = `${KIDS_WITH_PARENT_DIRECTION} ${MULTI_PERSON_HAND_ANATOMY_DIRECTION}`;
   } else if (auto.presenter && auto.presenter !== "none") {
     const isPlusSize = isPlusSizeApparelProduct(productInfo) || isPlusSizeApparelProduct(productText);
-    const presenterInstruction = isClothing && !isChildPresenter
+    let presenterInstruction = isClothing && !isChildPresenter
       ? (isPlusSize
           ? `A fictional adult Thai ${auto.presenter === "man" ? "man" : "woman"} plus-size commercial model with a soft, slightly fuller curvy figure (นางแบบสาวอวบ ไม่ใช่คนอ้วน) with a brand-new fictional face that never copies or resembles the reference photo (หน้าห้ามเหมือนเด็ดขาด)`
           : `A fictional adult Thai ${auto.presenter === "man" ? "man" : "woman"} commercial fit model`)
       : auto.presenter === "กรอกเอง"
         ? (auto.customPresenter || "a fictional adult Thai presenter")
         : (PRESENTERS[auto.presenter] || PRESENTERS.none);
+    if (auto.videoStyle === "candid-activity") {
+      presenterInstruction = presenterInstruction
+        .replace(/speaking calmly with a relaxed, friendly smile but never laughing or giggling/gi, "absorbed naturally in a real-life activity with a relaxed closed-mouth expression, never looking at the camera")
+        .replace(/smiling at the camera/gi, "focused naturally on the real-life activity with a relaxed closed-mouth expression, never looking at the camera")
+        .replace(/presenting the product/gi, "genuinely using the product during a real-life activity");
+    }
     const apparelDirection = isChildPresenter && isClothing
       ? getChildApparelWearDirection(productText)
       : getPresenterOutfitDirection(productText, auto.presenter);
@@ -1525,7 +1646,7 @@ function buildImagePromptFromMetadata(productInfo, settings = {}) {
               ? "Product Focus: Compact 250g coffee pouch (11-13cm wide, 15-18cm tall, smartphone/mug size); presenter holds it naturally in ONE hand (~1/4 chest width), never oversized or torso-covering."
               : "Product Focus: Retail pouch scale (15-18cm); hold in ONE hand, never oversized."))
       : "Product Focus: Keep the product as the primary hero focal point in the center of the frame in true scale.";
-    peopleDirection = `Presenter: ${presenterInstruction}. ${apparelDirection} ${SINGLE_PRESENTER_HAND_ANATOMY_DIRECTION} ${productFocus}`;
+    peopleDirection = `Presenter: ${presenterInstruction}. ${auto.videoStyle === "candid-activity" ? `${CANDID_ACTIVITY_IMAGE_DIRECTION} ` : ""}${apparelDirection} ${SINGLE_PRESENTER_HAND_ANATOMY_DIRECTION} ${productFocus}`;
   } else {
     peopleDirection = NO_PEOPLE_DIRECTION;
   }
@@ -1552,10 +1673,13 @@ function buildImagePromptFromMetadata(productInfo, settings = {}) {
 
   const doodles = resolveDoodleStyle(productInfo);
 
+  const isPromoBanner = settings?.textStyleFont === "promo-banner";
   const textStyleStr = TEXT_FONT_STYLES[settings?.textStyleFont] || TEXT_FONT_STYLES.handwriting;
 
   const textDirection = textEnabled
-    ? userPhrase
+    ? isPromoBanner
+      ? `Visible text overlay is enabled. ${buildPromoBannerOverlayDirection(settings, { isVideo: false })}`
+      : userPhrase
       ? `Visible text overlay is enabled. Place ONLY this single short Thai phrase neatly onto the image: "${userPhrase}". Render the Thai script with perfect spelling, ensuring every consonant, vowel, and tone mark (such as ไม้เอก, ไม้โท, etc.) is in the correct vertical stack and perfectly placed. Style it as ${textStyleStr}. Include 1–2 small doodles nearby (${doodles}). Do NOT add any other text, product name, price, CTA, or promotion text. Do not block important parts of the product. Position overlay at ${settings?.textPosition || "Middle"}. STRICTLY FORBIDDEN: no English text, romanized Thai, or gibberish.`
       : `Visible text overlay is enabled. Creatively add ONE short cute Thai phrase (1–5 words, naturally matching this product) as a ${textStyleStr} overlay. The chosen Thai phrase must have flawless Thai spelling and grammar, with correct vowels and tone marks properly stacked. Include 1–2 small doodles nearby (${doodles}). Do NOT add product name, price, CTA, or promotion text. Do not block important parts of the product. Position overlay at ${settings?.textPosition || "Middle"}. Text must be natural Thai — no English, no gibberish.`
     : "Final check: ensure no added text or numbers exist in the output.";
@@ -2008,7 +2132,7 @@ export function resolveSpokenOpeningHook(productInfo = {}, random = Math.random)
       .replace(/[\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD00-\uDFFF]/g, "")
       .replace(/^[\s"'“”‘’.,!?-]+|[\s"'“”‘’]+$/g, "")
       .trim();
-    if (!phrase || /(ของอันนี้|ชิ้นนี้แนะนำเลย|สวัสดี|หวัดดี|ราคา|บาท|฿|คุ้มราคา|ประหยัด|ลดราคา|ส่วนลด|\bhello\b|\bhi\b|\bprice\b|\bdiscount\b)/i.test(phrase)) return "";
+    if (!phrase || /(ของอันนี้|ชิ้นนี้แนะนำเลย|สวัสดี|หวัดดี|ราคา|บาท|฿|คุ้มราคา|ประหยัด|ลดราคา|ส่วนลด|หลักสิบ|หลักร้อย|หลักพัน|แบงค์แดง|โปรโมชั่น|โปรฯ|ไม่ถึงร้อย|จับต้องได้|\bhello\b|\bhi\b|\bprice\b|\bdiscount\b|\bbaht\b|\bthb\b|\bsale\b|\bpromo\b|\bcheap\b|\baffordable\b)/i.test(phrase)) return "";
     const lowerPhrase = phrase.toLowerCase();
     if (productNames.some(name => lowerPhrase.includes(name))) return "";
     return phrase;
@@ -2034,11 +2158,12 @@ export function resolveSpokenOpeningHook(productInfo = {}, random = Math.random)
 }
 
 function buildSpeechProductContext(productInfo = {}, productName = "the attached product") {
+  const cleanProductName = stripPriceText(productName) || productName;
   const highlights = Array.isArray(productInfo.highlights)
     ? productInfo.highlights
     : String(productInfo.highlights || "").split(/[,;\n]/);
   const verifiedFacts = highlights
-    .map(value => compactPromptText(sanitizePolicySensitiveText(value), 80))
+    .map(value => stripPriceText(compactPromptText(sanitizePolicySensitiveText(value), 80)))
     .filter(Boolean)
     .slice(0, 4);
   const factText = verifiedFacts.length
@@ -2046,7 +2171,7 @@ function buildSpeechProductContext(productInfo = {}, productName = "the attached
     : "only details visibly verified from the attached product reference";
 
   return "PRODUCT-SPECIFIC SPEECH CONTEXT: Treat this as the short generic product type \"" +
-    productName +
+    cleanProductName +
     "\". The raw product title is visual metadata only and is never a spoken phrase. Verified product facts: [" +
     factText +
     "]. Use this as flexible context, not a fixed script. Choose a natural problem, use case, detail, or benefit only when it genuinely fits this product. Do not force every fact, invent claims, or describe another product category.";
@@ -2055,7 +2180,7 @@ function buildSpeechProductContext(productInfo = {}, productName = "the attached
 function productMotionAudioDirection(settings = {}, productInfo = {}, productName = "the attached product") {
   return isMusicOnlyMode(settings?.audioMode)
     ? resolveMusicAudioDirection(settings?.audioMode)
-    : buildSpeechProductContext(productInfo, productName) + "\nOFF-SCREEN THAI REVIEW VOICEOVER: Add a clear, friendly off-screen Thai voiceover that briefly reviews this exact product using only the verified facts above. No on-screen presenter, lips, or hands; the visuals stay a camera-only product shot. Keep soft background music clearly below the voice. Spoken narration is audio-only; no subtitles or captions.";
+    : buildSpeechProductContext(productInfo, productName) + "\nOFF-SCREEN THAI REVIEW VOICEOVER: Add a clear, friendly off-screen Thai voiceover that briefly reviews this exact product using only the verified facts above. Never mention price, baht, cost, or discounts. No on-screen presenter, lips, or hands; the visuals stay a camera-only product shot. Keep soft background music clearly below the voice. Spoken narration is audio-only; no subtitles or captions.";
 }
 
 function buildStillMotionVideoPrompt(productInfo, productName, locationStr, durationSeconds, textEnabled, overlayText, specificScale, settings = {}, auto = {}) {
@@ -2118,7 +2243,7 @@ function buildBoxedMotionVideoPrompt(productInfo, productName, locationStr, dura
 const NO_SPOKEN_GREETING_DIRECTION = 'SPOKEN DIALOGUE RULE: Never say "สวัสดี", "หวัดดี", "hello", or "hi" anywhere in dialogue or voiceover, including polite variants. Start directly with the product hook; no greeting or self-introduction.';
 
 export const THAI_VOICE_DIRECTION = "THAI VOICE: Native Thai speech with clear tones, full word endings and steady pace.";
-const META_THAI_VOICE_DIRECTION = "THAI VOICE: All speech by a fluent native Thai speaker. Write the line in Thai script. Pronounce correct tones, vowels, final consonants and full word endings; pause naturally. Keep a steady conversational pace and voice clearly above music. No slurring or English-accented Thai.";
+const META_THAI_VOICE_DIRECTION = "THAI VOICE (พูดภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ): All speech MUST be 100% fluent native Thai spoken in natural Thai language ONLY — never speak English or any foreign language. Write the line in Thai script first. Pronounce correct tones, vowels, final consonants and full word endings; pause naturally. Keep a steady conversational pace and voice clearly above music. No slurring or English-accented Thai.";
 
 export function resolveTransitionDirection(transition = "") {
   const clean = String(transition || "").trim();
@@ -2188,24 +2313,40 @@ export function resolveCameraMovementDirection(movement = "") {
 
 export function buildVideoPrompt(productInfo, settings = {}) {
   productInfo = normalizeGarmentIdentity(productInfo);
-  const sourceName = stripStructuralVariantCounts(compactPromptText(sanitizePolicySensitiveText(getVisualProductName(productInfo)), 180));
+  const rawSourceName = stripStructuralVariantCounts(compactPromptText(sanitizePolicySensitiveText(getVisualProductName(productInfo)), 180));
+  const sourceName = stripPriceText(rawSourceName) || rawSourceName;
   const productFocus = sourceName ? `LISTED PRODUCT FOCUS: ${sourceName}. Feature and review only the listed item or set. Keep required props secondary. Never substitute an unlisted phone, bag, or other object.` : "";
   const customInstructionsDirection = buildCustomInstructionsDirection(productInfo, settings);
   // Apply after every style builder so specialized early returns keep this rule.
   const textEnabled = settings?.textEnabled === true || settings?.textEnabled === "true";
-  const requestedText = [settings?.clipText || settings?.promotionText]
-    .map((value) => stripForbiddenVideoWords(sanitizeText(String(value || "").trim())))
-    .filter(Boolean);
+  const isPromoBanner = settings?.textStyleFont === "promo-banner";
+  const requestedText = [...new Set(
+    (isPromoBanner ? [settings?.promotionText, settings?.clipText] : [settings?.clipText || settings?.promotionText])
+      .map((value) => stripForbiddenVideoWords(sanitizeText(String(value || "").trim())))
+      .filter(Boolean)
+  )];
+  const overlayPosition = compactPromptText(settings?.textPosition, 40) || "Auto";
+  const overlayFontStyle = TEXT_FONT_STYLES[settings?.textStyleFont] || TEXT_FONT_STYLES.handwriting;
+  const videoTextOverlayLead = !textEnabled
+    ? ""
+    : isPromoBanner
+      ? `MANDATORY ON-SCREEN THAI TEXT OVERLAY (ต้องมีพาดหัวแถบแดง-ดำชัดเจนตั้งแต่ต้นจนจบ ห้ามหาย): ${buildPromoBannerOverlayDirection(settings, { isVideo: true })} Do NOT omit this banner overlay.`
+      : requestedText.length
+      ? `MANDATORY ON-SCREEN THAI TEXT OVERLAY (ต้องมีข้อความภาษาไทยบนคลิปชัดเจนตั้งแต่ต้นจนจบ ห้ามหาย): You MUST visibly display ONLY these exact Thai text overlays on top of the active video from 0s through every scene at ${overlayPosition}: ${JSON.stringify(requestedText)}. Style as ${overlayFontStyle} with crisp, accurate Thai spelling and tone marks in uncluttered space away from the product and face. Do NOT omit this text overlay and do NOT add extra words, prices, or dialogue subtitles.`
+      : `MANDATORY ON-SCREEN THAI TEXT OVERLAY (ต้องมีข้อความภาษาไทยบนคลิปชัดเจนตั้งแต่ต้นจนจบ ห้ามหาย): You MUST visibly display ONE short, catchy Thai text overlay (2–5 Thai words highlighting this product's real appeal, never a price or baht amount) on top of the active video from 0s through every scene at ${overlayPosition}. Style as ${overlayFontStyle} with crisp, accurate Thai spelling and tone marks in uncluttered space away from the product and face. Keep the same wording throughout. Do NOT omit this text overlay and do NOT add dialogue subtitles.`;
   const textRule = !textEnabled
     ? "ZERO added text, subtitles, prices, CTAs or watermarks."
-    : requestedText.length
-      ? `The ONLY allowed added overlays are these exact strings: ${JSON.stringify([...new Set(requestedText)])}. Never expand, repeat, paraphrase, or add words, numbers, prices, or subtitles.`
-      : "Allow at most ONE short Thai overlay of 1–5 words; keep the same wording throughout. No additional text, numbers, prices, CTAs, or subtitles.";
+    : isPromoBanner && requestedText.length
+      ? `MUST visibly display ONLY these exact red-black promo banner overlays on screen: ${JSON.stringify(requestedText)}. Never omit them and never add extra words, prices, or dialogue subtitles.`
+      : requestedText.length
+      ? `MUST visibly display ONLY these exact added Thai overlays on screen: ${JSON.stringify(requestedText)}. Never omit them and never expand, repeat, paraphrase, or add extra words, numbers, prices, or dialogue subtitles.`
+      : "MUST visibly display ONE short Thai overlay of 2–5 words on screen from start to finish; keep the same wording throughout. No additional text, numbers, prices, CTAs, or dialogue subtitles.";
   const autoForVideo = resolveAutoSettings(productInfo, settings);
   const selectedStyle = autoForVideo.videoStyle;
   const distinctFaceLock = buildDistinctPresenterFaceLock(productInfo, settings, autoForVideo, { isImage: false });
   const isHangerMode = selectedStyle === "fashion-hanger-presenter";
   const isFashionSelfie = selectedStyle === "fashion-selfie";
+  const isCandidActivity = selectedStyle === "candid-activity" && !["none", "hands_only", "unboxing_hands", "wearable_crop"].includes(autoForVideo.presenter);
   const isLowerBodySelfie = isFashionSelfie && settings?.cameraFraming === "lower_body";
   const instanceRule = isHangerMode
     ? "Exactly ONE sold garment on ONE hanger; no extra copies, worn copies, or additional hangers."
@@ -2222,8 +2363,12 @@ export function buildVideoPrompt(productInfo, settings = {}) {
     : isAdultPresenterVisible && !settings?.modelRefImage && !["still-motion", "boxed-motion", "hands-only", "wearable-crop"].includes(selectedStyle)
       ? " FACE OVERRIDE: Presenter must have a completely different face and hair from anyone in the reference (หน้าตาต้องต่างจากต้นฉบับโดยสิ้นเชิง)."
       : "";
+  const musicOnlyAudio = isMusicOnlyMode(autoForVideo.audioMode);
+  const offScreenThaiAudioNote = musicOnlyAudio
+    ? "Instrumental background music only; strictly no speech or voiceover."
+    : "MANDATORY THAI AUDIO (ต้องมีเสียงพากย์ภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ห้ามเงียบ): Include one continuous, clear OFF-SCREEN NATIVE THAI VOICEOVER speaking natural Thai across the clip, finishing cleanly by 8s with the final second silent.";
   const visualRules = `FINAL OVERRIDE: ${textRule}${apparelDisplayDirection ? `\n${apparelDisplayDirection}` : ""}${retailCoffeeScale ? `\n${retailCoffeeScale}` : ""}
-Keep original product lettering/language/layout; preserve unclear marks without guessing. Copy no catalog text. Maintain reference proportions and constant scale against hands/body/scene. Verified variant dimensions override category guesses. Close up with the camera; never enlarge the item or invent parts. ${instanceRule}${modelDiffFinalCheck} ${isFashionSelfie ? "The on-screen model stays silent; any Thai narration is off-screen voiceover only." : "Presenter delivery: speak the Thai review normally with a natural smile; do not laugh or add laughter at the end."}`;
+Keep original product lettering/language/layout; preserve unclear marks without guessing. Copy no catalog text. Maintain reference proportions and constant scale against hands/body/scene. Verified variant dimensions override category guesses. Close up with the camera; never enlarge the item or invent parts. ${instanceRule}${modelDiffFinalCheck} ${isFashionSelfie ? (musicOnlyAudio ? "The on-screen model stays silent; instrumental music only with no speech." : "The on-screen model stays silent while a clear off-screen NATIVE THAI voiceover speaks in 100% Thai language (ห้ามพูดภาษาอังกฤษ ห้ามเงียบ).") : isCandidActivity ? (musicOnlyAudio ? "CANDID SILENT ACTIVITY: The on-screen person stays completely silent, focused naturally on the real-life activity, never looking at or speaking to the camera, with mouth closed; instrumental music only with no speech." : "CANDID SILENT ACTIVITY: The on-screen person stays completely silent, focused naturally on the real-life activity, never looking at or speaking to the camera, with mouth closed, while a clear OFF-SCREEN NATIVE THAI voiceover speaks in 100% Thai language (ห้ามพูดภาษาอังกฤษ ห้ามเงียบ).") : "Presenter delivery: speak the Thai review normally with a natural smile; do not laugh or add laughter at the end."}`;
   const duration = Number.parseInt(settings?.videoDuration, 10) || 8;
   const isMeta = settings?.generationProvider === "meta-ai" && duration === 10;
   const phoneFilmType = getPhoneFilmInstallationType(`${productInfo.name || ""} ${productInfo.category || ""}`);
@@ -2248,18 +2393,28 @@ Keep original product lettering/language/layout; preserve unclear marks without 
       !/MANDATORY TWO-SCENE EDIT|MANDATORY FASHION HANGER SHOT PLAN|^- Scene \d|^This video must/.test(line)
     ).join("\n");
   }
+  const metaSelfieFraming = isMeta && isFashionSelfie && !isLowerBodySelfie
+    ? resolveFashionSelfieFramingForProduct(`${getVisualProductName(productInfo)} ${productInfo.name || ""} ${productInfo.category || ""} ${productInfo.highlights || ""}`, settings)
+    : null;
+  const metaSelfieFramingDesc = metaSelfieFraming === FASHION_SELFIE_FRAMING_DIRECTIONS.half_body
+    ? "a comfortable half-body camera distance framed from above the head down to the waist/hips (at least half-body — NEVER close-up, chest-up, or shoulder-up)"
+    : "a comfortable full-body camera distance from head to toe (or at minimum waist-up half-body — NEVER close-up, chest-up, or shoulder-up)";
   const shotPlan = omniMultiShot
     ? "OMNI 10-SECOND MULTI-SHOT OVERRIDE: Exactly FOUR shots with clean cuts at 2.5s, 5s and 7.5s. Shot 1 (0–2.5s): full-product front hero. Shot 2 (2.5–5s): gentle left three-quarter angle. Shot 3 (5–7.5s): close-up of a visible fabric, print or construction detail. Shot 4 (7.5–10s): right three-quarter angle returning to a clear product hold. Use genuinely different camera positions/framing, not one continuous zoom. Overrides earlier single-take, fixed-angle and scene-count camera instructions only. Preserve reference-facing details; never invent unseen backs. Keep the same product, physical scale, presenter, outfit, background and support across cuts. Hanger mode: ONE garment stays on ONE hanger; show hook and supported shoulders in wider shots. Retain face/privacy restrictions and product-only Scene 1 when selected. ONE continuous audio take across all shots, no repeated narration; final 1s silent."
     : metaMultiScene && isFashionSelfie
       ? isLowerBodySelfie
-        ? "META 10-SECOND THREE-SCENE FASHION LOWER-BODY PLAN: Scene 1 (0–3s): show the same model wearing the exact lower garment from waist to feet. Scene 2 (3–6s): keep the same waist-to-feet framing with a subtle camera move to show the fabric and fit. Scene 3 (6–10s): return to a steady waist-to-feet garment view. Keep the same model, garment, and setting across clean cuts. Do not show a phone, face, upper body, or product-only shot. One continuous off-screen narration, if enabled."
-        : "META 10-SECOND THREE-SCENE FASHION SELFIE PLAN: Scene 1 (0–3s): show the same adult model wearing the exact garment and holding a smartphone over the face in the selected selfie framing. Scene 2 (3–6s): keep that same model, outfit, phone-over-face pose, and framing while the camera moves subtly to show the fit. Scene 3 (6–10s): hold a steady view of the same model in the same selfie pose with the garment visible. Keep the same setting across clean cuts. Never replace the model with product-only close-ups or reveal the face. One continuous off-screen narration, if enabled."
+        ? `META 10-SECOND THREE-SCENE FASHION LOWER-BODY PLAN: Scene 1 (0–3s): show the same model wearing the exact lower garment from waist to feet. Scene 2 (3–6s): keep the same waist-to-feet framing with a subtle camera move to show the fabric and fit. Scene 3 (6–10s): return to a steady waist-to-feet garment view. Keep the same model, garment, and setting across clean cuts. Do not show a phone, face, upper body, or product-only shot. ${offScreenThaiAudioNote}`
+        : `META 10-SECOND THREE-SCENE FASHION SELFIE PLAN: Scene 1 (0–3s): show the same adult model wearing the exact garment and holding a smartphone over the face in ${metaSelfieFramingDesc}, with the gorgeous scenic location clearly visible around the model. Scene 2 (3–6s): keep that same model, outfit, phone-over-face pose, and at-least-half-body framing while the camera glides subtly to show the fit — strictly do NOT zoom in close or crop above the waist. Scene 3 (6–10s): hold a steady wide/half-body view of the same model in the same selfie pose with the garment and scenic setting clearly visible. Keep the same gorgeous scenic setting across clean cuts. Never replace the model with product-only close-ups, never zoom into a tight selfie, and never reveal the face. ${offScreenThaiAudioNote}`
+    : metaMultiScene && isCandidActivity
+      ? `META 10-SECOND THREE-SCENE CANDID ACTIVITY PLAN: Scene 1 (0–3s): candid third-person establishing shot showing the new fictional Thai person naturally engaged in a real-life activity using the exact reference product in a brand-new realistic setting (eyes on the activity, never looking at or speaking to the camera). Scene 2 (3–6s): medium candid observer angle following the person genuinely using or wearing the product mid-activity with natural unposed motion, closed mouth, no eye contact with the camera, and no sales pitch. Scene 3 (6–10s): closer candid action shot clearly showing the exact product in real use and finishing on a calm, natural candid moment. Keep the same product, true scale, new person (never matching the reference person's face), outfit, and brand-new setting across clean cuts. Strictly no on-camera talking, no lip movement, and no looking at the camera. ${offScreenThaiAudioNote}`
     : metaMultiScene
       ? "META 10-SECOND THREE-SCENE PLAN: Scene 1 (0–3s): wide front-facing product reveal in the selected setting (brand-new setting, never matching the reference image's background or location). Scene 2 (3–6s): medium front-facing view showing one natural use or demonstration. Scene 3 (6–10s): closer front-facing product detail and steady hero hold. Use clean cuts and keep the same product, scale, new fictional presenter (never matching the reference person's face), outfit, and setting across scenes. Keep the product fully visible; never invent an unseen back or change its design. One continuous narration across all scenes, with the final second silent. This plan overrides earlier single-take and scene-count directions; retain selected product actions and product-only Scene 1 when enabled."
       : isMeta && isFashionSelfie
         ? isLowerBodySelfie
-          ? "META 10-SECOND SINGLE-SCENE FASHION LOWER-BODY PLAN: Keep the same model wearing the exact lower garment in a continuous waist-to-feet shot. No phone, face, upper body, product-only cutaway, or scene change."
-          : "META 10-SECOND SINGLE-SCENE FASHION SELFIE PLAN: Keep the same adult model wearing the exact garment and holding a smartphone over the face in the selected selfie framing for the entire continuous shot. No face reveal, product-only cutaway, or scene change."
+          ? `META 10-SECOND SINGLE-SCENE FASHION LOWER-BODY PLAN: Keep the same model wearing the exact lower garment in a continuous waist-to-feet shot. No phone, face, upper body, product-only cutaway, or scene change. ${offScreenThaiAudioNote}`
+          : `META 10-SECOND SINGLE-SCENE FASHION SELFIE PLAN: Keep the same adult model wearing the exact garment and holding a smartphone over the face in ${metaSelfieFramingDesc} for the entire continuous shot, with the gorgeous scenic location clearly visible around the model. Strictly never zoom in close or crop above the waist. No face reveal, product-only cutaway, or scene change. ${offScreenThaiAudioNote}`
+      : isMeta && isCandidActivity
+        ? `META 10-SECOND SINGLE-SCENE CANDID ACTIVITY PLAN: One continuous 10-second candid third-person shot with no cuts in a brand-new realistic setting. Show the new fictional Thai person genuinely using or wearing the exact reference product during a natural everyday activity from start to finish, completely focused on the activity — strictly never looking at the camera, never turning to pitch the product, and never speaking or moving their lips. Preserve the exact product, true scale, new person, outfit, and setting throughout. ${offScreenThaiAudioNote}`
       : isMeta
         ? "META 10-SECOND SINGLE-SCENE PLAN: One continuous front-facing 10-second shot with no cuts or scene changes in a brand-new setting (never matching the reference image's background or location). Begin with a clear product view, demonstrate one natural use through camera or presenter movement, then finish on a steady product hold. Preserve the same product, scale, new fictional presenter (never matching the reference person's face), outfit, and setting. One continuous narration, with the final second silent. This plan overrides earlier multi-scene and scene-count directions."
         : "";
@@ -2279,18 +2434,23 @@ Keep original product lettering/language/layout; preserve unclear marks without 
   const syllableBudget = Math.floor(Math.max(0, speechEnd - 0.5) * 3);
   const continuousSpeechRule = duration === 10 && !isMusicOnlyMode(resolveAutoSettings(productInfo, settings).audioMode)
     ? isMeta
-      ? `\nMETA 10-SECOND SPEECH OVERRIDE: Write the entire Thai line before generating audio. Use ONE short, complete sentence of at most 18 spoken syllables, including the hook and product type. Say only a natural product type or verified benefit; never read a product ID, SKU, model/catalog code, or numeric identifier from the title, metadata, image, or packaging. Start by 0.5s and finish the final word by 8s at a natural pace. Leave 8–10s silent. If the line cannot finish by 8s, shorten or omit details before speaking; never rush, cut off a word or sentence, or continue into the end of the clip. Carry the same line smoothly across visual cuts without restarting or repeating it.`
+      ? `\nMETA 10-SECOND SPEECH OVERRIDE: Write the entire Thai line before generating audio. Use ONE short, complete sentence of at most 18 spoken syllables, including the hook and product type. Say only a natural product type or verified benefit; never mention, guess, or read any price, baht, cost, discount, promo, or price tier (ห้ามบอกราคา/บาท/หลักร้อย/ส่วนลด), and never read a product ID, SKU, model/catalog code, or numeric identifier from the title, metadata, image, or packaging. Start by 0.5s and finish the final word by 8s at a natural pace. Leave 8–10s silent. If the line cannot finish by 8s, shorten or omit details before speaking; never rush, cut off a word or sentence, or continue into the end of the clip. Carry the same line smoothly across visual cuts without restarting or repeating it.`
       : `\n10-SECOND CONTINUOUS DELIVERY: Before speaking, compose ONE complete connected Thai sentence of about 20–${syllableBudget} syllables using only supported facts. Deliver it continuously from 0.5s until 8–9s at a natural pace, with only brief breaths. Carry the same sentence and voice smoothly across every visual cut, including 2.5s, 5s and 7.5s when present. No mid-sentence silence, stop-and-resume delivery, separate shot dialogue, repeated hook, repeated clause, or second ending. Do not pad the duration by repeating words, stretching sounds, adding filler, or inventing claims. Finish the final word and complete the sentence by 9s; then remain silent through 10s. This timing overrides instructions to use short or optional narration; music-only modes keep no speech.`
     : "";
+  const rawSpokenTitle = compactPromptText(getVisualProductName(productInfo), 180);
+  const spokenTitle = stripPriceText(rawSpokenTitle) || rawSpokenTitle;
   const spokenTypeRule = !isMusicOnlyMode(resolveAutoSettings(productInfo, settings).audioMode)
-    ? `SPOKEN PRODUCT TYPE: Analyze this authoritative product title: ${JSON.stringify(compactPromptText(getVisualProductName(productInfo), 180))}. Prioritize the title over conflicting category. Thai type once; omit if unclear.`
+    ? `SPOKEN PRODUCT TYPE: Analyze this authoritative product title: ${JSON.stringify(spokenTitle)}. Prioritize the title over conflicting category. Thai type once; omit if unclear.`
     : "";
-  const audioRules = `${NO_SPOKEN_GREETING_DIRECTION}${productFocus ? `\n${productFocus}` : ""}
-SPOKEN CONTENT: Never mention price, cost, currency, discounts, sales, or price comparisons, even when present in the title, reference image, metadata, or suggested hook. Never mention warranty, guarantees, shipping, delivery, or dispatch; speak only about the product.
+  const exactThaiVoiceoverScript = !musicOnlyAudio
+    ? `EXACT THAI VOICEOVER SCRIPT (ต้องพูดประโยคภาษาไทยนี้ชัดเจน ห้ามใส่แต่เพลง ห้ามเงียบ): "${buildDefaultThaiVoiceoverLine(productInfo, settings, autoForVideo)}"`
+    : "";
+  const audioRules = `${NO_SPOKEN_GREETING_DIRECTION}${exactThaiVoiceoverScript ? `\n${exactThaiVoiceoverScript}` : ""}${productFocus ? `\n${productFocus}` : ""}
+SPOKEN CONTENT: Never mention price, cost, currency, discounts, sales, or price comparisons, even when present in the title, reference image, metadata, or suggested hook; never guess or say Thai price phrases (ราคา, บาท, หลักสิบ/หลักร้อย, ราคาเบาๆ, ลดราคา, โปรโมชั่น) or read price tags from the image. Never mention warranty, guarantees, shipping, delivery, or dispatch; speak only about the product.
 ${isMeta ? META_THAI_VOICE_DIRECTION : THAI_VOICE_DIRECTION}${spokenTypeRule ? `\n${spokenTypeRule}` : ""}
 SPEECH TIMING: Plan one complete Thai thought, at most ${isMeta ? 18 : syllableBudget} spoken syllables total. Start by 0.5s; finish every sentence by ${isMeta ? 8 : speechEnd}s. Shorten details; never speed up, trail off, or start unfinished sentences. SINGLE AUDIO TAKE: Speak one sentence once across the whole clip. Scene cuts change visuals only; never restart narration, repeat words/phrases, echo, stutter, or repeat the hook or product type. After the sentence ends, stay silent. Final 1s: silent steady product view. Overrides scene narration; music-only clips remain without speech.${continuousSpeechRule}`;
   // Video models weight the opening lines most, so product identity leads the prompt.
-  const leadRules = [VIDEO_PRODUCT_MATCH_FIRST, audioRules, distinctFaceLock, customInstructionsDirection].filter(Boolean).join("\n");
+  const leadRules = [VIDEO_PRODUCT_MATCH_FIRST, videoTextOverlayLead, audioRules, distinctFaceLock, customInstructionsDirection].filter(Boolean).join("\n");
   const firstLineEnd = prompt.indexOf("\n");
   if (firstLineEnd < 0) return `${prompt}\n${leadRules}`;
   return `${prompt.slice(0, firstLineEnd)}\n${leadRules}${prompt.slice(firstLineEnd)}`;
@@ -2361,6 +2521,7 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
   const handsOnly = handsOnlyStyle || auto.presenter === "hands_only" || isUnboxingHands;
   const wearableCrop = auto.presenter === "wearable_crop";
   const voiceoverReview = auto.videoStyle === "review-voiceover";
+  const candidActivity = auto.videoStyle === "candid-activity" && !handsOnly && !wearableCrop && auto.presenter !== "none";
   const shoeWearableCrop = wearableCrop && isFootwearProduct(productInfo);
   const explicitLocationSelected = !isAuto(settings.location);
   const noPeople = !(auto.presenter && auto.presenter !== "none");
@@ -2466,7 +2627,8 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
     (isPlusSizeApparelProduct(productInfo) || isPlusSizeApparelProduct(productText)) && auto.presenter && auto.presenter !== "none" && !handsOnly && !wearableCrop ? PLUS_SIZE_MODEL_MANDATE : "",
     styleFragment ? `Visual style: ${styleFragment}.` : "",
     voiceoverReview ? REVIEW_VOICEOVER_STYLE_DIRECTION : "",
-    voiceoverReview ? "" : SPEECH_DIRECTION,
+    candidActivity ? CANDID_ACTIVITY_STYLE_DIRECTION : "",
+    (voiceoverReview || candidActivity) ? "" : SPEECH_DIRECTION,
     isMusicOnlyMode(auto.audioMode) ? resolveMusicAudioDirection(auto.audioMode) : PROGRESSIVE_AUDIO_NARRATION_MANDATE,
     resolveMatchStillDirection(auto.presenter, firstSceneNoPeople),
     cameraFramingDirection,
@@ -2669,16 +2831,19 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
       : `${PRODUCT_ONLY_DYNAMIC_CAMERA_DIRECTION} The camera movement should feel like a real handheld/tripod shot while the product remains physically stable.`
   );
 
-  const videoUserPhrase = settings?.clipText
-    ? stripForbiddenVideoWords(sanitizeText(String(settings.clipText).trim()))
-    : "";
+  const videoUserPhrase = stripForbiddenVideoWords(
+    sanitizeText(String(settings?.clipText || settings?.promotionText || "").trim())
+  );
   const doodles = resolveDoodleStyle(productInfo);
 
+  const isPromoBanner = settings?.textStyleFont === "promo-banner";
   const textStyleStr = TEXT_FONT_STYLES[settings?.textStyleFont] || TEXT_FONT_STYLES.handwriting;
 
   promptParts.push(
     textEnabled
-      ? videoUserPhrase
+      ? isPromoBanner
+        ? `MUST display this exact red-black promo banner overlay: ${buildPromoBannerOverlayDirection(settings, { isVideo: true })}`
+        : videoUserPhrase
         ? `MUST display this exact Thai text overlay, clearly legible and on-screen starting immediately from the very first second (first frame / Scene 1) and visible in every scene at ${compactPromptText(settings?.textPosition, 40) || "Auto"}: "${videoUserPhrase}". Render Thai script with perfect spelling, ensuring every consonant, vowel, and tone mark is in the correct vertical stack and perfectly placed. Style it as ${textStyleStr}. Include 1–2 small doodles (${doodles}). Do not block important parts of the product. The text must appear on top of active, moving video footage right from the start to serve as an automatic video cover (STRICTLY FORBIDDEN: do not render a frozen image, still photo, or static title card with text in the middle).`
         : `MUST display ONE short cute Thai text overlay (1–5 words, naturally matching this product) starting immediately from the very first second (first frame / Scene 1) and visible in every scene, clearly legible, at ${compactPromptText(settings?.textPosition, 40) || "Auto"}. Render Thai script with perfect spelling, ensuring every consonant, vowel, and tone mark is in the correct vertical stack and perfectly placed. Style it as ${textStyleStr}. Include 1–2 small doodles (${doodles}). Do not block important parts of the product. Choose wording that feels natural and matches the product's benefit. The text must appear on top of active, moving video footage right from the start to serve as an automatic video cover (STRICTLY FORBIDDEN: do not render a frozen image, still photo, or static title card with text in the middle).`
       : VIDEO_ZERO_SUBTITLES_AND_TEXT_LOCK
@@ -2694,6 +2859,12 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
       .replace(/smiling at the camera/gi, "with a relaxed closed-mouth expression")
       .replace(/presenting the product/gi, "demonstrating the product silently")
       + " The on-screen presenter never speaks or lip-syncs.";
+  } else if (candidActivity) {
+    presenterInstruction = presenterInstruction
+      .replace(/speaking calmly with a relaxed, friendly smile but never laughing or giggling/gi, "completely absorbed in a real-life activity with a relaxed closed-mouth expression, never looking at or speaking to the camera")
+      .replace(/smiling at the camera/gi, "focused naturally on the real-life activity with a relaxed closed-mouth expression, never looking at the camera")
+      .replace(/presenting the product/gi, "genuinely using the product during a real-life activity")
+      + " Strictly candid silent action: never look at the camera, never pose for a sales pitch, and never speak or lip-sync.";
   }
   if (isClothing && ["woman", "man"].includes(auto.presenter)) {
     const isPlusSize = isPlusSizeApparelProduct(productInfo) || isPlusSizeApparelProduct(productText);
@@ -2757,8 +2928,10 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
   // รวมข้อมูลสินค้าทั้งหมดมาประกบรวมกันสำหรับส่งให้ AI วิเคราะห์ทำบทพูด
   // NOTE: ไม่ส่งราคาและ CTA เข้า speech context เพื่อป้องกัน AI พูดราคาหรือ CTA ออกมา
   const details = [];
-  if (productInfo.highlights) details.push(`Highlights: ${sanitizePolicySensitiveText(productInfo.highlights)}`);
-  if (settings?.clipText) details.push(`Main Message: ${sanitizePolicySensitiveText(settings.clipText)}`);
+  const cleanHighlights = stripPriceText(sanitizePolicySensitiveText(productInfo.highlights));
+  const cleanClipMessage = stripPriceText(sanitizePolicySensitiveText(settings?.clipText));
+  if (cleanHighlights) details.push(`Highlights: ${cleanHighlights}`);
+  if (cleanClipMessage) details.push(`Main Message: ${cleanClipMessage}`);
   const combinedProductDetails = [buildSpeechProductContext(productInfo, productName), ...details].filter(Boolean).join(", ");
   const openingHookDirection = `OPENING HOOK GUIDANCE: Start naturally from a customer problem, use case, or curiosity that genuinely fits this product. Optional inspiration: "${spokenOpeningHook}". Adapt or ignore it as needed; do not repeat it verbatim and do not force an unrelated problem. Use the product reference and verified details to guide the wording. Never invent claims.`;
 
@@ -2806,11 +2979,16 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
     : "present the product naturally in Thai; mention a relevant benefit, feature, material, or realistic use only when it fits";
 
   const speechCore = `${SPEECH_PRODUCT_TITLE_EXCLUSION} Use [${combinedProductDetails}] as context, not a script. Choose one natural Thai sentence using supported product details only. STRICT SPOKEN PRICE BAN: Never mention, imply, or read any price, currency amount, discount, sale, or price comparison, even if it appears in the product title, reference, hook, highlights, or user text. Avoid unrelated situations, exaggerated claims, filler, repetition, or forced CTA. The wording is up to the model.`;
+  const audioOnlyLine = textEnabled
+    ? "STRICT AUDIO-ONLY: Spoken Thai narration is audio-only; do not add spoken-dialogue subtitles, captions, transcriptions, or lyrics (keep ONLY the enabled on-screen Thai text overlay requested above)."
+    : "STRICT AUDIO-ONLY: Spoken Thai narration is audio-only; do not use subtitles, captions, transcriptions, burnt-in dialogue text, or on-screen lyrics.";
   const speechDir = isMusicOnlyMode(auto.audioMode)
     ? resolveMusicAudioDirection(auto.audioMode)
     : isFullFaceCoveringProduct(productText)
-    ? `Spoken audio (Thai): Use a short, natural off-screen Thai voiceover when useful. ${openingHookDirection} Voice character: ${speakerIdentity} — ${matchVoiceRule}. STRICT FABRIC MOUTH-COVERING LOCK: Keep the fabric over the mouth smooth, static, and fully covering the mouth while speaking. ${speechCore} STRICT AUDIO-ONLY: Spoken Thai narration is audio-only; do not use subtitles, captions, transcriptions, burnt-in dialogue text, or on-screen lyrics. ${voiceMatchEnd}`
-    : `Spoken audio (Thai): Generate concise, natural Thai narration where it helps the story. ${openingHookDirection} Voice character: ${speakerIdentity} — ${matchVoiceRule}. ${speechCore} Speaker should ${presentInstruction}. STRICT AUDIO-ONLY: Spoken Thai narration is audio-only; do not use subtitles, captions, transcriptions, burnt-in dialogue text, or on-screen lyrics. ${voiceMatchEnd}`;
+    ? `Spoken audio (Thai): Use a short, natural off-screen Thai voiceover when useful. ${openingHookDirection} Voice character: ${speakerIdentity} — ${matchVoiceRule}. STRICT FABRIC MOUTH-COVERING LOCK: Keep the fabric over the mouth smooth, static, and fully covering the mouth while speaking. ${speechCore} ${audioOnlyLine} ${voiceMatchEnd}`
+    : candidActivity
+    ? `Spoken audio (Thai): Use a short, natural OFF-SCREEN Thai voiceover narration while the on-screen person silently performs the real-life activity without looking at or speaking to the camera. ${openingHookDirection} Voice character: ${speakerIdentity} — ${matchVoiceRule}. ${speechCore} Speaker should ${presentInstruction}. ${audioOnlyLine} ${voiceMatchEnd}`
+    : `Spoken audio (Thai): Generate concise, natural Thai narration where it helps the story. ${openingHookDirection} Voice character: ${speakerIdentity} — ${matchVoiceRule}. ${speechCore} Speaker should ${presentInstruction}. ${audioOnlyLine} ${voiceMatchEnd}`;
   const voiceoverDir = isMusicOnlyMode(auto.audioMode)
     ? resolveMusicAudioDirection(auto.audioMode)
     : (auto.presenter === "none" || auto.presenter === "hands_only" || auto.presenter === "unboxing_hands" || auto.presenter === "wearable_crop")
@@ -2849,6 +3027,8 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
     const isPlusSize = isPlusSizeApparelProduct(productInfo) || isPlusSizeApparelProduct(productText);
     let personDir = voiceoverReview
       ? "Natural fictional adult Thai product demonstrator acting silently. Start with a close-up of the hands picking up or using the product; keep the product and hands dominant, and keep the face out of the opening shot. The face may appear only as a secondary brief shot after product use, with the mouth closed and motionless."
+      : candidActivity
+      ? `Natural fictional adult Thai ${auto.presenter === "man" ? "man" : "woman"}${isPlusSize ? " with a soft, slightly fuller curvy figure (สาวอวบ ไม่ใช่คนอ้วน)" : ""} acting silently in a candid real-life activity genuinely using or wearing the exact product. Eyes stay naturally on the activity or surroundings — NEVER looking at the camera, NEVER turning to present or sell, and mouth naturally closed and motionless throughout.`
       : isClothing
       ? (isPlusSize
           ? "Natural fictional adult Thai curvy model (นางแบบสาวอวบ ไม่ใช่คนอ้วน) with a soft, slightly fuller figure and a brand-new fictional face (หน้าห้ามเหมือนเด็ดขาด) in a full-length front-facing shot."
@@ -2874,7 +3054,7 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
     if (firstSceneNoPeople) {
       presenterInstructions = `PRODUCT-ONLY SCENE 1: Do not show the presenter, any other people, hands, faces, or human features in Scene 1. Show only the product resting on its own. The presenter may appear starting from Scene 2 only.\n${presenterInstructions}`;
     }
-    promptParts.push(`${presenterInstructions} ${voiceoverReview ? `${voiceoverDir} ` : ""}${speechDir}`);
+    promptParts.push(`${presenterInstructions} ${(voiceoverReview || candidActivity) ? `${voiceoverDir} ` : ""}${speechDir}`);
   } else {
     promptParts.push(`${NO_PEOPLE_DIRECTION} ${voiceoverDir} ${speechDir}`);
   }
@@ -2886,6 +3066,13 @@ function buildVideoPromptForStyle(productInfo, settings = {}) {
   promptParts.push("STRICT ACTION RULE: Do NOT perform a thumbs up gesture (ห้ามยกนิ้วโป้ง/ยกนิ้วเยี่ยม) as it looks unnatural. Keep all poses and hand gestures completely natural and relaxed.");
   if (voiceoverReview) {
     promptParts.push("FINAL VOICEOVER-ONLY OVERRIDE: This is NOT a talking-head or on-camera speaking video. The presenter may look at the camera and demonstrate silently, but the mouth must remain closed and completely motionless in every frame. All words and spoken audio come only from a separate off-screen Thai narrator; never show the presenter speaking, lip-syncing, mouthing, or visibly delivering dialogue.");
+  }
+  if (candidActivity) {
+    promptParts.push(
+      isMusicOnlyMode(auto.audioMode)
+        ? "FINAL CANDID ACTIVITY OVERRIDE (ห้ามมองกล้อง ห้ามหันมาพูดเด็ดขาด): This is strictly a candid real-life activity video, NOT a talking-head review or sales presentation. Keep the person absorbed in genuinely using the exact product during their everyday activity — NEVER look into the camera lens, NEVER turn toward the viewer to pitch the product, and keep the mouth naturally closed and motionless in every frame. Audio is instrumental music only with zero speech."
+        : "FINAL CANDID ACTIVITY OVERRIDE (ห้ามมองกล้อง ห้ามหันมาพูดเด็ดขาด + ต้องมีเสียงพากย์ภาษาไทย): This is strictly a candid real-life activity video, NOT a talking-head review or sales presentation. Keep the person absorbed in genuinely using the exact product during their everyday activity — NEVER look into the camera lens, NEVER turn toward the viewer to pitch the product, and keep the mouth naturally closed and motionless in every frame. MANDATORY AUDIO: Include a clear, fluent OFF-SCREEN NATIVE THAI VOICEOVER speaking 100% in natural Thai language (ภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ห้ามเงียบ) while the on-screen person stays silent."
+    );
   }
 
   return promptParts.filter(Boolean).join("\n");
@@ -2915,11 +3102,13 @@ function buildFashionSelfieImagePrompt(productInfo, productName, settings = {}, 
   const fidelity = PRODUCT_FIDELITY_DIRECTION;
   const location = resolveFashionSelfieLocation(productInfo, settings);
   const textRule = buildFashionSelfieTextDirection(productInfo, settings, false);
+  const isMetaProvider = settings?.generationProvider === "meta-ai";
   return [
     lowerBodyFraming
       ? `Create one photorealistic vertical 9:16 lower-body garment showcase image featuring ${garmentName}.`
       : `Create one photorealistic vertical 9:16 fashion selfie image featuring ${garmentName}.`,
     fashionSelfieImageDirection(presenter, settings, productText),
+    isMetaProvider && !lowerBodyFraming ? META_FASHION_SELFIE_DISTANCE_LOCK : "",
     lowerBodyFraming ? "" : VIDEO_MODEL_DIFFERENTIATION_MANDATE,
     UNIVERSAL_REFERENCE_SURFACE_TRANSFER_LOCK,
     apparelPriority,
@@ -2929,8 +3118,9 @@ function buildFashionSelfieImagePrompt(productInfo, productName, settings = {}, 
     lowerBodyFraming ? LOWER_BODY_GARMENT_CONTINUITY_LOCK : FASHION_SELFIE_BODY_CONTINUITY_LOCK,
     fidelity,
     lowerBodyFraming
-      ? `Use this exact background direction: ${compactPromptText(location, 180)}.${isMinimalistStudioLocation(location) ? `\n${MINIMALIST_STUDIO_AESTHETIC_SET_DIRECTION}` : ""} Keep the lower body and complete lower garment clearly separated from the background with natural depth of field. ${framing.cropRule}`
-      : `Use this exact background direction: ${compactPromptText(location, 180)}.${isMinimalistStudioLocation(location) ? `\n${MINIMALIST_STUDIO_AESTHETIC_SET_DIRECTION}` : ""} Keep the model and the complete garment clearly separated from the background with natural depth of field. ${framing.cropRule}`,
+      ? `Use this exact background direction: ${compactPromptText(location, 220)}.${isMinimalistStudioLocation(location) ? `\n${MINIMALIST_STUDIO_AESTHETIC_SET_DIRECTION}` : ""} Keep the lower body and complete lower garment clearly separated from the background with natural depth of field. ${framing.cropRule}`
+      : `Use this exact background direction: ${compactPromptText(location, 220)}.${isMinimalistStudioLocation(location) ? `\n${MINIMALIST_STUDIO_AESTHETIC_SET_DIRECTION}` : ""} Keep the model and the complete garment clearly separated from the background with natural depth of field. ${framing.cropRule}`,
+    isMetaProvider && !lowerBodyFraming ? META_FASHION_SELFIE_SCENIC_LOCK : "",
     FASHION_SELFIE_BACKGROUND_QUALITY_LOCK,
     textRule,
     "The reference image is the only source of truth for the garment. Do not redesign, crop, duplicate, or replace it."
@@ -2948,13 +3138,15 @@ function buildFashionSelfieVideoPrompt(productInfo, productName, locationStr, du
   ].filter(Boolean).join(" ");
   const framing = resolveFashionSelfieFramingForProduct(productText, settings);
   const lowerBodyFraming = settings?.cameraFraming === "lower_body";
-  const location = locationStr ? ` in a beautiful, realistic ${compactPromptText(locationStr, 180)}` : " in a beautiful, realistic fashion setting";
+  const isMetaProvider = settings?.generationProvider === "meta-ai";
+  const location = locationStr ? ` in a beautiful, realistic ${compactPromptText(locationStr, 220)}` : " in a beautiful, realistic fashion setting";
   const textRule = buildFashionSelfieTextDirection(productInfo, settings, true);
   return [
     lowerBodyFraming
       ? `Create a ${durationSeconds}-second photorealistic vertical 9:16 lower-body garment showcase video featuring ${garmentName}${location}.`
       : `Create a ${durationSeconds}-second photorealistic vertical 9:16 fashion outfit video featuring ${garmentName}${location}.`,
     fashionSelfieVideoDirection(presenter, settings, productText),
+    isMetaProvider && !lowerBodyFraming ? META_FASHION_SELFIE_DISTANCE_LOCK : "",
     lowerBodyFraming ? "" : VIDEO_MODEL_DIFFERENTIATION_MANDATE,
     APPAREL_REFERENCE_PRIORITY,
     getApparelWearDirection(productText, presenter, { isFashionSelfie: true }),
@@ -2962,7 +3154,8 @@ function buildFashionSelfieVideoPrompt(productInfo, productName, locationStr, du
     lowerBodyFraming ? "" : FASHION_SELFIE_NATURAL_PHONE_HOLD_LOCK,
     lowerBodyFraming ? LOWER_BODY_GARMENT_CONTINUITY_LOCK : FASHION_SELFIE_BODY_CONTINUITY_LOCK,
     PRODUCT_FIDELITY_DIRECTION,
-    `FASHION SELFIE BACKGROUND LOCK: Keep the same background direction throughout every scene: ${compactPromptText(locationStr, 180)}.${isMinimalistStudioLocation(locationStr) ? `\n${MINIMALIST_STUDIO_AESTHETIC_SET_DIRECTION}` : ""} Keep the outfit separated from the background with natural depth of field; the background must remain stable, tasteful, and secondary to the garment.`,
+    `FASHION SELFIE BACKGROUND LOCK: Keep the same background direction throughout every scene: ${compactPromptText(locationStr, 220)}.${isMinimalistStudioLocation(locationStr) ? `\n${MINIMALIST_STUDIO_AESTHETIC_SET_DIRECTION}` : ""} Keep the outfit separated from the background with natural depth of field; the background must remain stable, tasteful, and secondary to the garment.`,
+    isMetaProvider && !lowerBodyFraming ? META_FASHION_SELFIE_SCENIC_LOCK : "",
     FASHION_SELFIE_BACKGROUND_QUALITY_LOCK,
     framing.shotPlan + " Keep every shot single-frame, uncluttered, and easy to compare with the reference garment.",
     lowerBodyFraming
@@ -2983,7 +3176,7 @@ function resolveFashionHangerPresenter(productText, settings, autoPresenter, pro
 function fashionHangerAudioDirection(settings = {}, productInfo = {}, productName = "the attached product") {
   return isMusicOnlyMode(settings?.audioMode)
     ? resolveMusicAudioDirection(settings?.audioMode)
-    : buildSpeechProductContext(productInfo, productName) + "\nDIRECT-TO-CAMERA AUDIO: Use a natural, concise Thai product presentation delivered by the on-screen model while looking into the camera. Keep speech clear, relaxed, and synchronized with natural lip movement. STRICT AUDIO-ONLY: Spoken Thai narration is audio-only. Do not add subtitles, captions, transcriptions, burnt-in dialogue text, or any invented product claims.";
+    : buildSpeechProductContext(productInfo, productName) + "\nDIRECT-TO-CAMERA AUDIO: Use a natural, concise Thai product presentation delivered by the on-screen model while looking into the camera. Never mention price, baht, cost, or discounts. Keep speech clear, relaxed, and synchronized with natural lip movement. STRICT AUDIO-ONLY: Spoken Thai narration is audio-only. Do not add subtitles, captions, transcriptions, burnt-in dialogue text, or any invented product claims.";
 }
 
 function buildFashionHangerImagePrompt(productInfo, productName, settings = {}, presenter = "woman") {
@@ -3014,7 +3207,7 @@ function buildFashionHangerImagePrompt(productInfo, productName, settings = {}, 
     APPAREL_VISIBILITY_DIRECTION,
     PRODUCT_FIDELITY_DIRECTION,
     COLOR_AND_PATTERN_FIDELITY_DIRECTION,
-    TEXT_FREE_DIRECTION,
+    buildFashionSelfieTextDirection(productInfo, settings, false),
     "The model faces the camera and presents only ONE garment on ONE hanger, sharp and unobstructed.",
     FASHION_HANGER_HOLD_MANDATE
   ].filter(Boolean).join("\n");
@@ -3050,8 +3243,7 @@ function buildFashionHangerVideoPrompt(productInfo, productName, locationStr, du
     APPAREL_FABRIC_PHYSICS_DIRECTION,
     `FASHION HANGER BACKGROUND LOCK: Keep the same clean background direction throughout every scene: ${compactPromptText(locationStr, 180)}.${isMinimalistStudioLocation(locationStr) ? `\n${MINIMALIST_STUDIO_AESTHETIC_SET_DIRECTION}` : ""} Keep the model and single hanging garment separated from the background with natural depth of field.`,
     APPAREL_VISIBILITY_DIRECTION,
-    TEXT_FREE_DIRECTION,
-    VIDEO_ZERO_SUBTITLES_AND_TEXT_LOCK,
+    buildFashionSelfieTextDirection(productInfo, settings, true),
     "Use only subtle natural posture and hand movement. Keep the model's face visible, looking into the camera, and consistently fictional throughout the entire clip; keep the hanger stable and never let it obscure the face or hanging garment.",
     fashionHangerAudioDirection(settings, productInfo, productName)
   ].filter(Boolean).join("\n");
@@ -3060,6 +3252,9 @@ function buildFashionHangerVideoPrompt(productInfo, productName, locationStr, du
 function buildFashionSelfieTextDirection(productInfo, settings = {}, isVideo = false) {
   const textEnabled = settings?.textEnabled === true || settings?.textEnabled === "true";
   if (!textEnabled) return isVideo ? `${TEXT_FREE_DIRECTION}\n${VIDEO_ZERO_SUBTITLES_AND_TEXT_LOCK}` : TEXT_FREE_DIRECTION;
+  if (settings?.textStyleFont === "promo-banner") {
+    return `TEXT OVERLAY ENABLED: ${buildPromoBannerOverlayDirection(settings, { isVideo })}`;
+  }
 
   const configuredTexts = [settings?.clipText, settings?.promotionText]
     .map((value) => stripForbiddenVideoWords(sanitizeText(String(value || "").trim())))
@@ -3080,9 +3275,10 @@ function buildFashionSelfieTextDirection(productInfo, settings = {}, isVideo = f
 }
 
 function autoAudioDirection(settings = {}, productInfo = {}, productName = "the attached product") {
+  const textEnabled = settings?.textEnabled === true || settings?.textEnabled === "true";
   return isMusicOnlyMode(settings?.audioMode)
     ? resolveMusicAudioDirection(settings?.audioMode)
-    : buildSpeechProductContext(productInfo, productName) + "\nUse only a calm off-screen Thai voiceover if narration is needed; the on-screen model must never speak or move her mouth behind the phone. STRICT AUDIO-ONLY: Spoken narration is audio-only; do not add subtitles, captions, transcriptions, or on-screen text.";
+    : buildSpeechProductContext(productInfo, productName) + `\nMANDATORY OFF-SCREEN THAI VOICEOVER (ต้องมีเสียงพากย์ภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ห้ามเงียบ): Include a clear, warm, natural off-screen native Thai voiceover speaking ONE short complete Thai sentence about the product's look, material, or real fit (100% Thai language only — strictly never speak English and never leave the video silent). Never mention price, baht, cost, or discounts; the on-screen model must never speak or move her mouth behind the phone. STRICT AUDIO-ONLY: Spoken narration is audio-only; do not add spoken-dialogue subtitles, captions, or transcriptions${textEnabled ? " (display ONLY the enabled on-screen Thai text overlay requested above)." : ", or on-screen text."}`;
 }
 
 function getMultiSceneDescription(videoStyle, productName, locationStr, mood, productText = "", handsOnlyMode = false) {
@@ -3165,6 +3361,14 @@ function getMultiSceneDescription(videoStyle, productName, locationStr, mood, pr
         `- Scene 2 (Real Use): Show the presenter using ${productName} naturally and correctly for its category, with the product and hands clearly visible.`,
         `- Scene 3 (Feature Detail): Show a sharp close-up of ${productName} during use, focusing on one verified feature or material detail.`,
         `- Scene 4 (Finish): Return to a clean product-focused shot with the presenter visible naturally, face unobstructed and mouth closed.`
+      ].join("\n");
+
+    case "candid-activity":
+      return [
+        "This video must be a candid real-life activity showcase filmed from a third-person observer perspective with NO camera eye contact and NO on-camera speech:",
+        `- Scene 1 (Candid Activity Opening): Show the person in a realistic environment${loc}${moodStyle} naturally engaged in an everyday activity using ${productName}; eyes stay focused on the activity, never looking at or speaking to the camera.`,
+        `- Scene 2 (Natural Real-World Use): Follow the person mid-activity genuinely using or wearing ${productName} with authentic, unposed motion and a relaxed closed-mouth expression; no posing or holding it up like a sales pitch.`,
+        `- Scene 3 (In-Use Product Detail): Move slightly closer from a natural candid angle to clearly show ${productName} in active real use, keeping its exact design, colors, and scale sharp while the person continues naturally without looking at the camera.`
       ].join("\n");
 
     case "lifestyle":
@@ -3666,7 +3870,7 @@ export function resolveAutoSettings(productInfo = {}, settings = {}) {
   // Underwear / intimate apparel policy protection:
   // In fashion-selfie mode, completely bypass underwear checks ("ไม่ต้องเข้าเงื่อนไขใดชุดชั้นในอะไรไม่ต้องเช็คในโหมดนี้")
   if (isUnderwear && !isCurrentFashionSelfie) {
-    if (isAuto(settings.videoStyle) || videoStyle === "testimonial" || videoStyle === "lifestyle" || videoStyle === "fashion-hanger-presenter") {
+    if (isAuto(settings.videoStyle) || videoStyle === "testimonial" || videoStyle === "lifestyle" || videoStyle === "fashion-hanger-presenter" || videoStyle === "candid-activity") {
       videoStyle = "hands-only";
     }
   }

@@ -511,7 +511,7 @@ async function startPipeline() {
           ? "AUDIO MODE — UPBEAT FUN INSTRUMENTAL MUSIC: Use upbeat, lively, and energetic commercial background music with a catchy bounce. No spoken narration, voiceover, dialogue, presenter speech, singing, lip-sync, or other vocal audio."
           : audioMode === "music_only"
           ? "AUDIO MODE — INSTRUMENTAL MUSIC ONLY: Use only clean instrumental background music. No spoken narration, voiceover, dialogue, presenter speech, singing, lip-sync, or other vocal audio."
-          : "AUDIO MODE — NATURAL THAI VOICEOVER: Use concise, natural Thai spoken narration with a native Thai-speaking voice. Keep the voice clear, relevant, and non-repetitive; do not add subtitles unless requested.";
+          : "AUDIO MODE — NATURAL THAI VOICEOVER: Use concise, natural Thai spoken narration with a native Thai-speaking voice. Never mention, guess, or read any price, baht, cost, discount, or sale (ห้ามบอกราคาเด็ดขาด). Keep the voice clear, relevant, and non-repetitive; do not add subtitles unless requested.";
 
       const captionProductContext = caption
         ? `PRODUCT IDENTITY FROM POST CAPTION: The product being generated is described by this caption: "${caption}". Use the explicit product name in the caption as product-category context. The caption is instruction context only and must not be rendered as visible text. If it identifies a shirt or top, generate a shirt or top; never replace it with underwear, lingerie, panties, briefs, or another unrelated garment.`

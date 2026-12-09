@@ -82,9 +82,36 @@ test('Meta submits Fashion Selfie without replacing the model with a product-onl
   assert.match(submitted, /natural dark jet-black hair[\s\S]*No blonde, golden, honey-blonde/i);
   assert.match(submitted, /FASHION SELFIE PRESENTER:/);
   assert.match(submitted, /different hairstyle, hair color, body appearance, and underlying facial identity/i);
-  assert.match(submitted, /visibly different room and background from the reference/i);
+  assert.match(submitted, /gorgeous, scenic, photogenic new location[\s\S]*visibly different from the reference photo's background/i);
+  assert.match(submitted, /CAMERA DISTANCE LOCK[\s\S]*NEVER shoot too close[\s\S]*waist-up/i);
+  assert.match(submitted, /META SELFIE LOCATION PRIORITY:[\s\S]*gorgeous, photogenic, clearly recognizable location/i);
   assert.match(submitted, /uploaded image supplies ONLY the garment design:[\s\S]*exact type, silhouette, fabric, cut, colors, pattern, print/i);
   assert.doesNotMatch(submitted, /PRODUCT-ONLY MANDATE|META SALES SHOT PRIORITY|PRESENTER DELIVERY: Speak/);
+});
+
+test('Meta Fashion Selfie clamps close-up and medium shots to at least half-body and uses scenic locations', async () => {
+  for (const cameraFraming of ['close_up', 'medium_shot', 'half_body', 'Auto']) {
+    for (const metaMultiScene of [true, false]) {
+      const stylePrompt = buildVideoPrompt(
+        { name: 'เสื้อเชิ้ตลินินแขนยาว', category: 'แฟชั่น' },
+        { ...getDefaultSettings(), videoStyle: 'fashion-selfie', cameraFraming, generationProvider: 'meta-ai', videoDuration: 10, metaMultiScene, audioMode: 'music_only' }
+      );
+      let submitted;
+      const halt = new Error('captured prompt');
+      const generate = load('generate', '\n  async function newChat', {
+        report: async () => {}, upload: async () => {}, responseMedia: () => [],
+        document: { querySelectorAll: () => [] },
+        prepareMetaVideoPrompt, metaLocationDirection,
+        enterPrompt: async prompt => { submitted = prompt; throw halt; },
+      });
+      await assert.rejects(generate('video', stylePrompt, []), halt);
+      assert.match(submitted, /CAMERA DISTANCE LOCK[\s\S]*(?:half-body|full-body)[\s\S]*NEVER a tight close-up/i, `${cameraFraming} multi=${metaMultiScene}`);
+      assert.match(submitted, /META FASHION SELFIE CAMERA DISTANCE LOCK[\s\S]*AT LEAST half-body/i, `${cameraFraming} multi=${metaMultiScene}`);
+      assert.match(submitted, /META SELFIE LOCATION PRIORITY:[\s\S]*(?:garden cafe terrace|boutique resort veranda|Parisian-style architectural atrium|botanical glasshouse conservatory|rooftop garden terrace|Mediterranean sunlit villa courtyard|designer cafe courtyard|luxury hotel lobby atrium)/i, `${cameraFraming} multi=${metaMultiScene}`);
+      assert.match(submitted, /META FASHION SELFIE SCENIC LOCATION LOCK/i, `${cameraFraming} multi=${metaMultiScene}`);
+      assert.doesNotMatch(submitted, /framed from the chest or shoulders upward|framed from the top of the head to mid-torso/i, `${cameraFraming} should never be closer than half-body`);
+    }
+  }
 });
 
 test('Meta Fashion Selfie image changes the person and setting while keeping the garment', async () => {
@@ -104,7 +131,9 @@ test('Meta Fashion Selfie image changes the person and setting while keeping the
   assert.match(submitted, /FASHION SELFIE IMAGE PRIORITY:[\s\S]*different hairstyle, hair color, body appearance, and underlying facial identity/i);
   assert.match(submitted, /one new fictional adult Thai female fashion model wearing/i);
   assert.match(submitted, /natural dark jet-black hair[\s\S]*No blonde, golden, honey-blonde/i);
-  assert.match(submitted, /visibly different room and background; copy only the garment/i);
+  assert.match(submitted, /gorgeous, scenic, photogenic new location and background[\s\S]*visibly different from the reference photo; copy only the garment/i);
+  assert.match(submitted, /CAMERA DISTANCE LOCK[\s\S]*at minimum a spacious waist-up half-body shot/i);
+  assert.match(submitted, /META SELFIE LOCATION PRIORITY:/i);
 });
 
 test('Meta still honors an explicit product-only presenter', async () => {
@@ -244,6 +273,100 @@ test('home-page submission follows only its new conversation and sends once', as
   assert.equal(sends, 1);
   assert.equal(historyClicks, 1);
   assert.equal(location.pathname, '/prompt/new');
+});
+
+test('enterPrompt never clicks the Thinking/กำลังคิด mode dropdown as Send and falls back to Enter', async () => {
+  const prompt = 'Create a vertical fashion selfie video.';
+  const location = { pathname: '/' };
+  let message;
+  const clicked = [];
+  const sentMessages = [];
+  const editor = { textContent: prompt, focus() {}, dispatchEvent() {} };
+  const thinkingBtn = {
+    textContent: 'กำลังคิด',
+    disabled: false,
+    getAttribute: name => ({ 'data-testid': 'composer-mode-dropdown-button', 'aria-haspopup': 'menu', 'aria-label': 'กำลังคิด' }[name] || null),
+    closest: () => ({}),
+    querySelector: () => ({}),
+  };
+  const enter = load('enterPrompt', '\n  const mediaUrl', {
+    conversationLinks: () => [],
+    composer: () => editor,
+    visible: () => true,
+    pause: async () => {},
+    DataTransfer: class { setData() {} },
+    ClipboardEvent: class {},
+    chrome: {
+      runtime: {
+        sendMessage(msg) {
+          sentMessages.push(msg.type);
+          if (msg.type === 'META_PRESS_ENTER') {
+            location.pathname = '/prompt/entered';
+            message = { textContent: prompt };
+          }
+          return { ok: true };
+        }
+      }
+    },
+    button: () => null,
+    click: async el => { clicked.push(el); },
+    document: {
+      querySelector: () => null,
+      querySelectorAll: selector => {
+        if (selector.includes('Your message')) return message ? [message] : [];
+        if (selector.includes('button')) return [thinkingBtn];
+        return [];
+      },
+    },
+    location,
+    label: element => element.getAttribute?.('aria-label') || element.textContent || '',
+    generationFailure: failure,
+    waitFor: async (find, desc) => {
+      const result = await find();
+      if (result) return result;
+      throw Error(`timed out: ${desc}`);
+    },
+  });
+  await enter(prompt);
+  assert.deepEqual(clicked, []);
+  assert.deepEqual(sentMessages, ['META_INSERT_TEXT', 'META_PRESS_ENTER']);
+  assert.equal(location.pathname, '/prompt/entered');
+});
+
+test('selectThinkingMode recognizes Thai กำลังคิด label without timing out', async () => {
+  let modeLabel = 'รวดเร็ว';
+  const clicks = [];
+  const modeButton = {
+    getAttribute: () => null,
+    get textContent() { return modeLabel; },
+  };
+  const thinkOption = {
+    textContent: 'กำลังคิด',
+    getAttribute: () => null,
+  };
+  const selectThinking = load('selectThinkingMode', '\n  function metaLocationDirection', {
+    document: {
+      querySelector: sel => {
+        if (sel.includes('composer-mode-dropdown-button')) return modeButton;
+        if (sel.includes('composer-mode-option-think_hard')) return thinkOption;
+        return null;
+      },
+      querySelectorAll: () => [],
+    },
+    visible: () => true,
+    label: el => el?.textContent || '',
+    click: async el => {
+      clicks.push(el);
+      if (el === thinkOption) modeLabel = 'กำลังคิด';
+    },
+    waitFor: async (find, desc) => {
+      const res = await find();
+      if (res) return res;
+      throw Error(`timed out: ${desc}`);
+    },
+  });
+  await selectThinking();
+  assert.deepEqual(clicks, [modeButton, thinkOption]);
 });
 
 test('Meta sales video uses front-facing wide-medium-close shots while images remain single-frame', async () => {
@@ -428,6 +551,127 @@ test('Meta video casts plus-size model when clothing is for plus-size/curvy wear
 });
 
 
+test('Meta candid-activity mode shows real-life use without camera eye contact or on-screen speech', async () => {
+  for (const metaMultiScene of [true, false]) {
+    let submitted;
+    const halt = new Error('captured prompt');
+    const generate = load('generate', '\n  async function newChat', {
+      report: async () => {}, upload: async () => {}, responseMedia: () => [],
+      document: { querySelectorAll: () => [] },
+      prepareMetaVideoPrompt, metaLocationDirection,
+      enterPrompt: async prompt => { submitted = prompt; throw halt; },
+    });
+    const prompt = buildVideoPrompt(
+      { name: 'แก้วเก็บความเย็นสแตนเลส 750ml', category: 'ของใช้ในบ้าน' },
+      { ...getDefaultSettings(), videoStyle: 'candid-activity', presenter: 'woman', generationProvider: 'meta-ai', videoDuration: 10, metaMultiScene, audioMode: 'voiceover' }
+    );
+    await assert.rejects(generate('video', prompt, []), halt);
+    assert.match(submitted, /CANDID REAL-LIFE ACTIVITY MANDATE[\s\S]*NEVER look into the camera[\s\S]*NEVER speak on camera/i);
+    assert.match(submitted, /META MANDATORY THAI VOICEOVER LOCK[\s\S]*OFF-SCREEN NATIVE THAI VOICEOVER[\s\S]*DO NOT output a music-only video[\s\S]*100% in natural THAI ONLY/i);
+    assert.match(submitted, /CANDID ACTIVITY OFF-SCREEN VOICEOVER PRESENTER[\s\S]*NO eye contact with the camera[\s\S]*OFF-SCREEN NATIVE THAI VOICEOVER/i);
+    assert.match(submitted, metaMultiScene ? /three clean candid cuts/i : /one continuous 10-second candid third-person shot/i);
+    assert.doesNotMatch(submitted, /META SALES SHOT PRIORITY|PRESENTER DELIVERY: Speak|speaks the Thai review on camera in their own voice|META AUDIO LOCK — INSTRUMENTAL MUSIC ONLY/);
+  }
+});
+
+test('Meta promo-banner lifts both promotionText and clipText to top priority and allows explicit banner overlay in no-price rule', async () => {
+  let submitted;
+  const halt = new Error('captured prompt');
+  const generate = load('generate', '\n  async function newChat', {
+    report: async () => {}, upload: async () => {}, responseMedia: () => [],
+    document: { querySelectorAll: () => [] },
+    prepareMetaVideoPrompt, metaLocationDirection,
+    enterPrompt: async prompt => { submitted = prompt; throw halt; },
+  });
+  const prompt = buildVideoPrompt(
+    { name: 'เสื้อกันแดดตกปลาแขนยาวมีฮู้ด', category: 'แฟชั่น' },
+    {
+      ...getDefaultSettings(),
+      videoStyle: 'candid-activity',
+      presenter: 'man',
+      generationProvider: 'meta-ai',
+      videoDuration: 10,
+      textEnabled: 'true',
+      textStyleFont: 'promo-banner',
+      promotionText: 'ลด 60%',
+      clipText: 'ลุยแดดจัด เย็นสบายทั้งวัน',
+    }
+  );
+  await assert.rejects(generate('video', prompt, []), halt);
+  assert.match(submitted, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY[\s\S]*RED-BLACK PROMO BANNER GRAPHIC DESIGN[\s\S]*ลด 60%[\s\S]*ลุยแดดจัด เย็นสบายทั้งวัน/);
+  assert.match(submitted, /EXCEPTION FOR EXPLICIT USER BANNER OVERLAY ONLY[\s\S]*STILL NEVER speak any price, baht, or discount in audio/);
+});
+
+test('Meta lifts enabled Thai text overlays to the opening prompt across styles and omits them when disabled', async () => {
+  for (const videoStyle of ['fashion-selfie', 'candid-activity', 'fashion-hanger-presenter', 'testimonial']) {
+    for (const clipText of ['ผ้านุ่ม ใส่สบายมาก', '']) {
+      let submittedEnabled;
+      let submittedDisabled;
+      const halt = new Error('captured prompt');
+      const generate = load('generate', '\n  async function newChat', {
+        report: async () => {}, upload: async () => {}, responseMedia: () => [],
+        document: { querySelectorAll: () => [] },
+        prepareMetaVideoPrompt, metaLocationDirection,
+        enterPrompt: async prompt => {
+          if (!submittedEnabled) submittedEnabled = prompt;
+          else submittedDisabled = prompt;
+          throw halt;
+        },
+      });
+      const enabledPrompt = buildVideoPrompt(
+        { name: 'เสื้อเชิ้ตลินินแขนยาว', category: 'แฟชั่น' },
+        { ...getDefaultSettings(), videoStyle, presenter: 'woman', generationProvider: 'meta-ai', videoDuration: 10, textEnabled: 'true', clipText, textPosition: 'Top third', textStyleFont: 'bold-modern' }
+      );
+      const disabledPrompt = buildVideoPrompt(
+        { name: 'เสื้อเชิ้ตลินินแขนยาว', category: 'แฟชั่น' },
+        { ...getDefaultSettings(), videoStyle, presenter: 'woman', generationProvider: 'meta-ai', videoDuration: 10, textEnabled: 'false', clipText: 'ไม่ควรแสดง' }
+      );
+      await assert.rejects(generate('video', enabledPrompt, []), halt);
+      await assert.rejects(generate('video', disabledPrompt, []), halt);
+      assert.match(submittedEnabled, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY/, `${videoStyle} clipText=${clipText}`);
+      if (clipText) {
+        assert.match(submittedEnabled, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY[\s\S]*ผ้านุ่ม ใส่สบายมาก/, `${videoStyle}`);
+      } else {
+        assert.match(submittedEnabled, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY[\s\S]*ONE short, catchy Thai text overlay/i, `${videoStyle}`);
+      }
+      assert.doesNotMatch(submittedEnabled, /no text,|or added text\.|do not add[^.\n]*or on-screen text/i, `${videoStyle} should not contradict enabled text`);
+      assert.doesNotMatch(submittedDisabled, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY|MANDATORY ON-SCREEN THAI TEXT OVERLAY/, `${videoStyle} disabled`);
+    }
+  }
+});
+
+test('Meta enforces mandatory Thai voiceover when voiceover is selected and music-only when music_only is selected', async () => {
+  for (const videoStyle of ['fashion-selfie', 'candid-activity', 'hands-only']) {
+    let submittedVoiceover;
+    let submittedMusic;
+    const halt = new Error('captured prompt');
+    const generate = load('generate', '\n  async function newChat', {
+      report: async () => {}, upload: async () => {}, responseMedia: () => [],
+      document: { querySelectorAll: () => [] },
+      prepareMetaVideoPrompt, metaLocationDirection,
+      enterPrompt: async prompt => {
+        if (!submittedVoiceover) submittedVoiceover = prompt;
+        else submittedMusic = prompt;
+        throw halt;
+      },
+    });
+    const voicePrompt = buildVideoPrompt(
+      { name: 'เสื้อเชิ้ตลินินแขนยาว', category: 'แฟชั่น' },
+      { ...getDefaultSettings(), videoStyle, presenter: videoStyle === 'hands-only' ? 'hands_only' : 'woman', generationProvider: 'meta-ai', videoDuration: 10, audioMode: 'voiceover' }
+    );
+    const musicPrompt = buildVideoPrompt(
+      { name: 'เสื้อเชิ้ตลินินแขนยาว', category: 'แฟชั่น' },
+      { ...getDefaultSettings(), videoStyle, presenter: videoStyle === 'hands-only' ? 'hands_only' : 'woman', generationProvider: 'meta-ai', videoDuration: 10, audioMode: 'music_only' }
+    );
+    await assert.rejects(generate('video', voicePrompt, []), halt);
+    await assert.rejects(generate('video', musicPrompt, []), halt);
+    assert.match(submittedVoiceover, /META MANDATORY THAI VOICEOVER LOCK[\s\S]*ห้ามใส่แต่เพลง ห้ามพูดภาษาอังกฤษ ห้ามเงียบ[\s\S]*"ตัวนี้[^"]+"/, `${videoStyle} voiceover`);
+    assert.doesNotMatch(submittedVoiceover, /META AUDIO LOCK — INSTRUMENTAL MUSIC ONLY|if narration is needed/i, `${videoStyle} voiceover`);
+    assert.match(submittedMusic, /META AUDIO LOCK — INSTRUMENTAL MUSIC ONLY/, `${videoStyle} music_only`);
+    assert.doesNotMatch(submittedMusic, /META MANDATORY THAI VOICEOVER LOCK/, `${videoStyle} music_only`);
+  }
+});
+
 test('Meta hands-only prompts never call for an on-screen presenter', async () => {
   let submitted;
   const halt = new Error('captured prompt');
@@ -448,4 +692,64 @@ test('Meta hands-only prompts never call for an on-screen presenter', async () =
     assert.match(submitted, metaMultiScene ? /0–3s WIDE/ : /one continuous/);
     assert.doesNotMatch(submitted, /META PRESENTER AGE|PRESENTER DELIVERY:|with the presenter|presenter movement|newly generated presenter/);
   }
+});
+
+test('Meta video and image prompts enforce strict no-price mandate and strip price text from metadata across modes', async () => {
+  const pricedProduct = {
+    name: 'เสื้อยืดผ้าฝ้าย ราคา 199 บาท ลดราคา 50%',
+    originalName: 'เสื้อยืดผ้าฝ้าย ราคา 199 บาท ฿199 ลดราคา 50%',
+    price: 199,
+    category: 'แฟชั่น',
+    highlights: '• เน้นจุดเด่นหลัก ราคา และประโยชน์ที่ลูกค้าจะได้รับ\n• ผ้านุ่ม ใส่สบาย ฿199 ราคาเบาๆ หลักร้อย',
+    hooks: ['ราคาเบาๆ หลักร้อยต้องมี', 'ผ้านุ่มใส่สบายทุกวัน'],
+  };
+  const modes = [
+    { label: 'default presenter', settings: { videoStyle: 'review', presenter: 'woman', metaMultiScene: true } },
+    { label: 'single-scene presenter', settings: { videoStyle: 'review', presenter: 'woman', metaMultiScene: false } },
+    { label: 'fashion-selfie', settings: { videoStyle: 'fashion-selfie', presenter: 'woman', metaMultiScene: true } },
+    { label: 'candid-activity', settings: { videoStyle: 'candid-activity', presenter: 'woman', metaMultiScene: true } },
+    { label: 'fashion-hanger', settings: { videoStyle: 'fashion-hanger-presenter', presenter: 'woman', metaMultiScene: true } },
+    { label: 'hands-only', settings: { videoStyle: 'hands-only', presenter: 'hands_only', metaMultiScene: true } },
+    { label: 'product-only', settings: { videoStyle: 'review', presenter: 'none', metaMultiScene: true } },
+    { label: 'still-motion', settings: { videoStyle: 'still-motion', presenter: 'none', metaMultiScene: false } },
+  ];
+
+  for (const mode of modes) {
+    let submitted;
+    const halt = new Error('captured prompt');
+    const generate = load('generate', '\n  async function newChat', {
+      report: async () => {}, upload: async () => {}, responseMedia: () => [],
+      document: { querySelectorAll: () => [] },
+      prepareMetaVideoPrompt, metaLocationDirection, multipartVideoDirection,
+      enterPrompt: async prompt => { submitted = prompt; throw halt; },
+    });
+    const prompt = buildVideoPrompt(pricedProduct, {
+      ...getDefaultSettings(),
+      generationProvider: 'meta-ai',
+      videoDuration: 10,
+      audioMode: 'voiceover',
+      ...mode.settings,
+    });
+    await assert.rejects(generate('video', prompt, []), halt);
+    assert.match(submitted, /META STRICT NO-PRICE MANDATE \(ห้ามบอกราคาเด็ดขาด — HIGHEST PRIORITY\)/, mode.label);
+    assert.match(submitted, /META 10-SECOND SPEECH OVERRIDE:[^\n]*never mention, guess, or read any price/i, mode.label);
+    assert.doesNotMatch(submitted, /199|฿199|ราคาเบาๆ หลักร้อยต้องมี/, `${mode.label} leaked price into prompt`);
+  }
+
+  // Image prompt also gets Meta no-price mandate and strips price from product title
+  let submittedImage;
+  const haltImg = new Error('captured image prompt');
+  const generateImg = load('generate', '\n  async function newChat', {
+    report: async () => {}, upload: async () => {}, responseMedia: () => [],
+    document: { querySelectorAll: () => [] },
+    prepareMetaVideoPrompt, metaLocationDirection,
+    enterPrompt: async prompt => { submittedImage = prompt; throw haltImg; },
+  });
+  const imgPrompt = buildImagePrompt(pricedProduct, { ...getDefaultSettings(), generationProvider: 'meta-ai' });
+  await assert.rejects(generateImg('image', imgPrompt, []), haltImg);
+  assert.match(submittedImage, /META STRICT NO-PRICE MANDATE \(ห้ามแสดงราคาเด็ดขาด\)/);
+  assert.doesNotMatch(submittedImage, /199|฿199/);
+
+  // Multipart Meta prompt also enforces no-price rule
+  assert.match(multipartVideoDirection(3), /Never speak, guess, read, or display any price/);
 });

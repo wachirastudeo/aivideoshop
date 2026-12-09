@@ -104,7 +104,7 @@ export async function syncSelectedProductToVideoTab() {
 function bindGlobalEvents() {
   [
     "video-style", "product-type", "custom-instructions", "presenter", "custom-presenter", "audio-mode", "voice-tone", "location", "custom-location", "product-activity",
-    "text-enabled", "clip-text", "promotion-text", "text-position", "camera-movement", "camera-framing", "transition",
+    "text-enabled", "clip-text", "promotion-text", "text-position", "text-style-font", "camera-movement", "camera-framing", "transition",
     "image-count", "video-count", "video-duration", "flow-story-parts", "aspect-ratio", "post-action", "post-no-link",
     "post-schedule-date", "post-schedule-time", "post-schedule-interval", "post-delay-min", "post-delay-max", "image-model", "video-model", "video-ref-mode", "flow-gen-mode",
     "first-scene-no-people", "meta-multi-scene", "meta-video-parts", "video-generation-provider"
@@ -353,7 +353,7 @@ function normalizeSettings(value) {
     postNoLink: Boolean(value.postNoLink),
     postRandomCaptionHook: value.postRandomCaptionHook !== undefined ? Boolean(value.postRandomCaptionHook) : true,
     postCustomProductName: (value.postCustomProductName || "").trim(),
-    textStyleFont: value.textStyleFont || "handwriting",
+    textStyleFont: value.textStyleFont || "promo-banner",
     cameraFraming: ["top_view", "full_body", "lower_body", "half_body", "medium_shot", "close_up"].includes(value.cameraFraming) ? value.cameraFraming : "Auto",
     postScheduleTime: value.postScheduleTime || "",
     postScheduleInterval: parseInt(value.postScheduleInterval, 10) || 10,

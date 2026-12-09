@@ -80,6 +80,15 @@ check("hands-only is a standalone video style", VIDEO_STYLES.some((style) => sty
 check("requested sales styles are hidden from selectors", ["review", "flash-sale", "sales", "lifestyle", "cinematic", "trending-hook", "before-after"].every((id) => HIDDEN_VIDEO_STYLE_IDS.has(id)));
 check("UGC/Testimonial appears first in selectable styles", getSelectableVideoStyles()[0]?.id === "testimonial");
 check("fashion hanger presenter is a selectable style", getSelectableVideoStyles().some((style) => style.id === "fashion-hanger-presenter"));
+check("candid activity is a selectable video style", getSelectableVideoStyles().some((style) => style.id === "candid-activity"));
+
+const candidActivityProduct = { name: "แก้วเก็บความเย็นสแตนเลส 750ml", category: "ของใช้ในบ้าน" };
+const candidActivityFlowVideo = buildVideoPrompt(candidActivityProduct, { ...settings, videoStyle: "candid-activity", presenter: "woman", audioMode: "voiceover" });
+const candidActivityFlowImage = buildImagePrompt(candidActivityProduct, { ...settings, videoStyle: "candid-activity", flowGenMode: "image", presenter: "woman" });
+const candidActivityMetaVideo = buildVideoPrompt(candidActivityProduct, { ...settings, videoStyle: "candid-activity", presenter: "woman", generationProvider: "meta-ai", videoDuration: 10, metaMultiScene: true, audioMode: "voiceover" });
+check("candid-activity Flow video forbids looking at or speaking to camera", /CANDID REAL-LIFE ACTIVITY MODE[\s\S]*NEVER look into the camera[\s\S]*NEVER speak on camera/i.test(candidActivityFlowVideo) && /FINAL CANDID ACTIVITY OVERRIDE/i.test(candidActivityFlowVideo) && !/Presenter delivery: speak/i.test(candidActivityFlowVideo), candidActivityFlowVideo);
+check("candid-activity Flow image uses candid real-life still direction", /CANDID REAL-LIFE ACTIVITY STILL LOCK[\s\S]*NEVER looking directly into the camera/i.test(candidActivityFlowImage), candidActivityFlowImage);
+check("candid-activity Meta video uses candid three-scene plan with mandatory off-screen Thai voiceover", /META 10-SECOND THREE-SCENE CANDID ACTIVITY PLAN:[\s\S]*never looking at or speaking to the camera[\s\S]*OFF-SCREEN NATIVE THAI VOICEOVER/i.test(candidActivityMetaVideo) && !/Presenter delivery: speak/i.test(candidActivityMetaVideo), candidActivityMetaVideo);
 
 // --- caption: product name first, then hashtags ---
 const prodA = {
@@ -392,6 +401,12 @@ const metaFashionSelfieVideo = buildVideoPrompt(
   { ...fashionSelfieSettings, generationProvider: "meta-ai", videoDuration: 10, metaMultiScene: true }
 );
 check("Meta three-scene fashion selfie keeps the model and phone in every scene", /THREE-SCENE FASHION SELFIE PLAN:[\s\S]*Scene 1[\s\S]*smartphone over the face[\s\S]*Scene 2[\s\S]*phone-over-face pose[\s\S]*Scene 3[\s\S]*same selfie pose/i.test(metaFashionSelfieVideo), metaFashionSelfieVideo);
+check("Meta fashion selfie enforces at-least-half-body distance and scenic location", /META FASHION SELFIE CAMERA DISTANCE LOCK[\s\S]*AT LEAST half-body/i.test(metaFashionSelfieVideo) && /META FASHION SELFIE SCENIC LOCATION LOCK/i.test(metaFashionSelfieVideo) && /do NOT zoom in close or crop above the waist/i.test(metaFashionSelfieVideo), metaFashionSelfieVideo);
+const metaFashionSelfieCloseUp = buildVideoPrompt(
+  { name: "เสื้อเชิ้ตแขนยาวลายจุดสีขาว", category: "แฟชั่น" },
+  { ...fashionSelfieSettings, cameraFraming: "close_up", generationProvider: "meta-ai", videoDuration: 10, metaMultiScene: false }
+);
+check("Meta fashion selfie clamps close_up to at least half-body", /medium half-body shot framed from the top of the head to the waist/i.test(metaFashionSelfieCloseUp) && !/framed from the chest or shoulders upward/i.test(metaFashionSelfieCloseUp), metaFashionSelfieCloseUp);
 check("Meta fashion selfie has no generic product-only shot plan or on-screen speech", !/META 10-SECOND THREE-SCENE PLAN:|Presenter delivery: speak/i.test(metaFashionSelfieVideo), metaFashionSelfieVideo);
 check("fashion selfie image hides the model face with a phone", /FASHION SELFIE MODE[\s\S]*smartphone[\s\S]*fully cover and obscure the face/i.test(fashionSelfieImage), fashionSelfieImage);
 check("fashion selfie image keeps the garment full body", /head-to-toe|full-body/i.test(fashionSelfieImage) && /exact reference garment/i.test(fashionSelfieImage), fashionSelfieImage);
@@ -484,6 +499,20 @@ const enabledTextVideo = buildVideoPrompt(
 );
 check("enabled text uses only configured overlays", /รองเท้าทดสอบ/.test(enabledTextVideo) && !/ส่งฟรี/.test(enabledTextVideo), enabledTextVideo);
 check("enabled text respects configured position", /at Top third/i.test(enabledTextVideo), enabledTextVideo);
+
+const promoBannerSettings = {
+  ...settings,
+  videoStyle: "candid-activity",
+  textEnabled: "true",
+  textStyleFont: "promo-banner",
+  promotionText: "ลด 60%",
+  clipText: "ลุยแดดจัด เย็นสบายทั้งวัน",
+  textPosition: "Auto"
+};
+const promoBannerVideo = buildVideoPrompt({ name: "เสื้อกันแดดตกปลาแขนยาวมีฮู้ด" }, promoBannerSettings);
+const promoBannerImage = buildImagePrompt({ name: "เสื้อกันแดดตกปลาแขนยาวมีฮู้ด" }, { ...promoBannerSettings, flowGenMode: "image" });
+check("promo-banner video renders red box promoText and white clipText inside dark translucent band without doodles", /RED-BLACK PROMO BANNER GRAPHIC DESIGN[\s\S]*semi-transparent dark[\s\S]*crimson-red rectangular box[\s\S]*ลด 60%[\s\S]*ลุยแดดจัด เย็นสบายทั้งวัน[\s\S]*NO cute doodles/i.test(promoBannerVideo), promoBannerVideo);
+check("promo-banner image renders red box promoText and white clipText inside dark translucent band", /RED-BLACK PROMO BANNER GRAPHIC DESIGN[\s\S]*ลด 60%[\s\S]*ลุยแดดจัด เย็นสบายทั้งวัน/i.test(promoBannerImage), promoBannerImage);
 // --- Fashion Selfie Mode: Normal for every outfit, bypasses all underwear checks, no holding to review ---
 const workoutFashionSelfieProduct = { name: "ชุดออกกำลังกาย สปอร์ตบรา และ กางเกงเลกกิ้ง", category: "เสื้อผ้า" };
 const workoutAutoSettings = resolveAutoSettings(workoutFashionSelfieProduct, fashionSelfieSettings);
