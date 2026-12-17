@@ -486,6 +486,164 @@ test('Meta automatically submits ทำใหม่ when Something went wrong oc
   assert.ok(reportedStages.some(s => s.includes('redo-attempt')));
 });
 
+test('Meta waits for new response after submitting ทำใหม่ on Thai/English error without throwing on stale failure', async () => {
+  const enteredPrompts = [];
+  let pollStep = 0;
+  let initialSent = false;
+  let redoSent = false;
+
+  const thaiBadResponse = { innerText: 'เกิดข้อผิดพลาด โปรดลองอีกครั้ง' };
+  const staleErrorAlert = { innerText: 'Something went wrong' };
+  const newResponse = { innerText: 'นี่คือวิดีโอของคุณ' };
+  const goodVideo = { element: { readyState: 4, duration: 10, videoWidth: 720, videoHeight: 1280 }, url: 'blob:video-fixed' };
+
+  const generate = load('generate', '\n  async function newChat', {
+    waitFor: async find => {
+      for (let i = 0; i < 8; i++) {
+        pollStep = i;
+        const res = await find();
+        if (res) return res;
+      }
+      throw Error('timed out in test');
+    },
+    prepareMetaVideoPrompt, metaLocationDirection,
+    report: async () => {},
+    upload: async () => {},
+    responseMedia: () => (redoSent && pollStep >= 3) ? [goodVideo] : [],
+    document: {
+      querySelectorAll: sel => {
+        if (sel.includes('Meta AI response')) {
+          if (!initialSent) return [];
+          if (!redoSent) return [thaiBadResponse];
+          // Polls 1-2 right after "ทำใหม่": Meta has NOT rendered the new response yet, only the old failed one exists!
+          if (pollStep < 3) return [thaiBadResponse];
+          return [thaiBadResponse, newResponse];
+        }
+        if (sel.includes('role="alert"')) {
+          return initialSent ? [staleErrorAlert] : [];
+        }
+        return [];
+      }
+    },
+    enterPrompt: async text => {
+      enteredPrompts.push(text);
+      if (text === 'ทำใหม่') redoSent = true;
+      else initialSent = true;
+    },
+    blobData: async () => 'data:video/mp4;base64,fixed',
+    fetch: async () => ({ ok: true, blob: async () => ({ type: 'video/mp4' }) }),
+    pause: async () => {},
+    check: () => {},
+    generationFailure: failure,
+  });
+
+  const result = await generate('video', 'test prompt', []);
+  assert.equal(result, 'data:video/mp4;base64,fixed');
+  assert.deepEqual(enteredPrompts.filter(p => p === 'ทำใหม่'), ['ทำใหม่']);
+});
+
+test('enterPrompt ignores stale error alerts already present on screen when submitting ทำใหม่', async () => {
+  const location = { pathname: '/prompt/existing-chat' };
+  const oldMsg = { textContent: 'original prompt' };
+  const newMsg = { textContent: 'ทำใหม่' };
+  const staleAlert = { innerText: 'Something went wrong. Please try again.' };
+  let sent = false;
+  const editor = { textContent: 'ทำใหม่', focus() {}, click() {}, dispatchEvent() {} };
+  const sendBtn = {
+    disabled: false,
+    getAttribute: name => (name === 'aria-label' ? 'Send' : null)
+  };
+
+  const enter = load('enterPrompt', '\n  const mediaUrl', {
+    conversationLinks: () => [],
+    composer: () => editor,
+    visible: () => true,
+    pause: async () => {},
+    DataTransfer: class { setData() {} },
+    ClipboardEvent: class {},
+    chrome: { runtime: { sendMessage: () => ({ ok: true }) } },
+    button: () => sendBtn,
+    click: async () => { sent = true; },
+    document: {
+      querySelector: () => null,
+      querySelectorAll: sel => {
+        if (sel.includes('Your message')) return sent ? [oldMsg, newMsg] : [oldMsg];
+        if (sel.includes('role="alert"')) return [staleAlert];
+        return [];
+      }
+    },
+    location,
+    label: el => el.getAttribute?.('aria-label') || el.textContent || '',
+    generationFailure: failure,
+    waitFor: async find => {
+      for (let i = 0; i < 4; i++) {
+        const res = await find();
+        if (res) return res;
+      }
+      throw Error('Condition never met');
+    }
+  });
+
+  await enter('ทำใหม่');
+  assert.equal(sent, true);
+});
+
+test('newChat never reloads location.href on first-load home page even with composer placeholder or Thai UI', async () => {
+  let reloaded = false;
+  const location = {
+    pathname: '/',
+    get href() { return 'https://www.meta.ai/'; },
+    set href(_val) { reloaded = true; }
+  };
+  const editorWithPlaceholder = { textContent: 'ถามอะไรก็ได้' };
+  const newChat = load('newChat', '\n  async function generateWithRetry', {
+    waitFor: async find => await find(),
+    composer: () => editorWithPlaceholder,
+    document: {
+      querySelector: sel => sel.includes('Conversation messages') ? {} : null,
+      querySelectorAll: () => []
+    },
+    location,
+    visible: () => true,
+    label: el => el.textContent || '',
+    button: () => null,
+    click: async () => { throw Error('should not click New chat when already on clean home page'); },
+    pause: async () => {},
+  });
+
+  await newChat();
+  assert.equal(reloaded, false);
+});
+
+test('newChat clicks Thai แชทใหม่ button when starting from an existing conversation without hard reload', async () => {
+  let reloaded = false;
+  let clickedEl = null;
+  const location = {
+    pathname: '/prompt/previous-chat',
+    get href() { return `https://www.meta.ai${this.pathname}`; },
+    set href(_val) { reloaded = true; }
+  };
+  const thaiNewChatBtn = { textContent: 'แชทใหม่', disabled: false, getAttribute: () => 'แชทใหม่' };
+  const newChat = load('newChat', '\n  async function generateWithRetry', {
+    waitFor: async find => await find(),
+    composer: () => ({ textContent: '' }),
+    document: {
+      querySelector: () => location.pathname === '/' ? null : {},
+      querySelectorAll: sel => sel.includes('button') ? [thaiNewChatBtn] : []
+    },
+    location,
+    visible: () => true,
+    label: el => el.getAttribute?.('aria-label') || el.textContent || '',
+    button: () => null,
+    click: async el => { clickedEl = el; location.pathname = '/'; },
+    pause: async () => {},
+  });
+
+  await newChat();
+  assert.equal(clickedEl, thaiNewChatBtn);
+  assert.equal(reloaded, false);
+});
+
 test('Meta phone case video and image prompts inject zero Apple logo mandate into direction', async () => {
   let submittedVideo;
   let submittedImage;

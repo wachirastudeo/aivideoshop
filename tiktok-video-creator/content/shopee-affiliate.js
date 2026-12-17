@@ -5,7 +5,8 @@
 // role, โครงสร้าง) + fallback หลายชั้น. ต้อง verify กับหน้าจริงตอนทดสอบ.
 
 (() => {
-  if (window.__shopeeAffiliateBound) return;
+  if (window.__shopeeAffiliateVersion === 2) return;
+  window.__shopeeAffiliateVersion = 2;
   window.__shopeeAffiliateBound = true;
 
   const sleep = (ms) => {
@@ -40,6 +41,23 @@
 
   function log(msg) {
     console.log("[Shopee Affiliate]", msg);
+  }
+
+  function reportProgress(msg, jobId = "") {
+    log(msg);
+    try {
+      chrome.runtime.sendMessage({
+        type: "PIPELINE_LOG",
+        payload: { level: "info", message: `[Shopee ลิงก์] ${msg}` }
+      }).catch(() => {});
+    } catch { }
+    if (jobId) {
+      try {
+        chrome.storage.local.set({
+          [`shopeeLinkJob:${jobId}`]: { stage: msg, updatedAt: Date.now() }
+        }).catch(() => {});
+      } catch { }
+    }
   }
 
   // รอจน predicate คืนค่า truthy หรือหมดเวลา
@@ -313,13 +331,397 @@
     return true;
   }
 
+  function getCardProductId(card) {
+    if (!card) return "";
+    const a = card.closest("a") || card.querySelector("a");
+    const href = a?.getAttribute("href") || (a && strippedAnchors.get(a)?.href) || "";
+    return (href.match(/product_offer\/(\d+)/) || [])[1] || "";
+  }
+
   function getProductIdsSignature() {
     return findProductCheckboxes().map(box => {
       const card = box.closest(".ItemCard__container");
-      const a = card?.closest("a") || card?.querySelector("a");
-      const href = a?.getAttribute("href") || (a && strippedAnchors.get(a)?.href) || "";
-      return (href.match(/product_offer\/(\d+)/) || [])[1] || card?.querySelector(".ItemCard__name")?.textContent || "";
+      return getCardProductId(card) || card?.querySelector(".ItemCard__name")?.textContent || "";
     }).filter(Boolean).join(",");
+  }
+
+  function getBatchSelectedCount() {
+    const bulkBtn = findBulkButton();
+    const containers = [
+      ...document.querySelectorAll(".batch-bar, [class*='batch']"),
+      ...(bulkBtn ? [bulkBtn] : [])
+    ].filter(visible);
+
+    for (const el of containers) {
+      const txt = (el.textContent || "").trim();
+      const m = txt.match(/เลือก(?:แล้ว|อยู่)?\s*(\d+)/i)
+        || txt.match(/selected\s*(\d+)/i)
+        || txt.match(/\((\d+)\)/)
+        || txt.match(/(\d+)\s*(?:รายการ|สินค้า|ชิ้น|items?)/i);
+      if (m) return parseInt(m[1], 10);
+    }
+    return bulkBtn ? -1 : 0;
+  }
+
+  function findMatchingCard(item, { allowSingleCardFallback = false } = {}) {
+    const boxes = findProductCheckboxes();
+    const targetId = String(item?.productId || "").trim();
+    if (targetId) {
+      for (const box of boxes) {
+        const card = box.closest(".ItemCard__container");
+        if (getCardProductId(card) === targetId) {
+          return { box, card };
+        }
+      }
+    }
+    if (allowSingleCardFallback && boxes.length === 1) {
+      const card = boxes[0].closest(".ItemCard__container");
+      if (card) return { box: boxes[0], card };
+    }
+    return null;
+  }
+
+  function hasEmptyResultState() {
+    const emptyEls = document.querySelectorAll(".ant-empty, [class*='empty' i]");
+    for (const el of emptyEls) {
+      if (visible(el)) return true;
+    }
+    return false;
+  }
+
+  async function submitSearchQuery(query, { timeoutMs = 6500, expectedProductId = "" } = {}) {
+    const input = await waitFor(findSearchInput, { timeout: 10000 });
+    if (!input) throw new Error("หาช่องค้นหาไม่เจอ — โครงหน้าอาจเปลี่ยน");
+
+    const oldSignature = getProductIdsSignature();
+    input.focus();
+    nativeSetValue(input, query);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
+    const searchWrapper = input.closest?.(".ant-input-group-wrapper, .ant-input-search, [class*='search' i], form");
+    const scopedBtns = searchWrapper
+      ? [...searchWrapper.querySelectorAll("button, span, [role='button']")]
+      : [];
+    const searchBtn = scopedBtns.find((e) => visible(e) && !e.closest("a") && /^(?:ค้นหา|search)$/i.test((e.textContent || "").trim()) && e.querySelectorAll("*").length <= 1)
+      || scopedBtns.find((e) => visible(e) && !e.closest("a") && e.matches?.("button.ant-input-search-button, .ant-input-search-button"))
+      || [...document.querySelectorAll("button, span")]
+        .find((e) => visible(e) && !e.closest("a") && /^(?:ค้นหา|search)$/i.test((e.textContent || "").trim()) && e.querySelectorAll("*").length <= 1);
+    if (searchBtn) searchBtn.click();
+
+    const start = Date.now();
+    await sleep(500);
+
+    const isSpinnerVisible = () => {
+      const spinners = [
+        ...document.querySelectorAll(".ant-spin-spinning, .ant-spin, .ant-loading, [class*='spin'], [class*='loading'], .ant-skeleton")
+      ];
+      return spinners.some(el => visible(el) && !el.closest("button, input, textarea"));
+    };
+
+    if (isSpinnerVisible()) {
+      await waitFor(() => !isSpinnerVisible(), { timeout: timeoutMs, interval: 300 });
+      await sleep(400);
+      return true;
+    }
+
+    while (Date.now() - start < timeoutMs) {
+      if (expectedProductId && findMatchingCard({ productId: expectedProductId })) {
+        await sleep(300);
+        return true;
+      }
+      const currentSignature = getProductIdsSignature();
+      if (currentSignature !== oldSignature) {
+        await sleep(400);
+        return true;
+      }
+      if (Date.now() - start >= 2000 && (hasEmptyResultState() || findProductCheckboxes().length === 0)) {
+        await sleep(250);
+        return true;
+      }
+      await sleep(300);
+    }
+    return false;
+  }
+
+  async function closeExportModal() {
+    const closeBtn = Array.from(
+      document.querySelectorAll('.ant-modal-close, .ant-modal button[aria-label="Close"], [role="dialog"] button[aria-label="Close"], .ant-modal-close-x')
+    ).find(visible);
+    if (closeBtn) {
+      closeBtn.click();
+    } else {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27, bubbles: true }));
+    }
+    await waitFor(() => !findModalConfirm(), { timeout: 2500, interval: 200 });
+    await sleep(250);
+  }
+
+  async function triggerBulkExport(tickedCount, { captureMode = false } = {}) {
+    const bulkBtn = await waitFor(findBulkButton, { timeout: 6000 });
+    if (!bulkBtn) {
+      return { ok: false, error: `ติ๊กแล้ว ${tickedCount} ชิ้น แต่หาปุ่ม "รับลิงก์แบบทีเดียวทั้งหมด" ไม่เจอ` };
+    }
+
+    bulkBtn.click();
+
+    let confirmBtn = await waitFor(findModalConfirm, { timeout: 3000 });
+    if (!confirmBtn) {
+      log("ลองคลิก bulkBtn ด้วย trustedClick (Debugger)...");
+      const clickedBulk = await trustedClick(bulkBtn);
+      if (!clickedBulk) {
+        log("trustedClick bulkBtn failed, retrying synthetic click");
+        bulkBtn.click();
+      }
+      confirmBtn = await waitFor(findModalConfirm, { timeout: 6000 });
+    }
+
+    if (!confirmBtn) {
+      return { ok: false, error: `เปิด popup แล้วแต่หาปุ่ม "เอา ลิงก์" ไม่เจอ (ติ๊กไว้ ${tickedCount} ชิ้น)` };
+    }
+
+    await sleep(400);
+    const clicked = await trustedClick(confirmBtn);
+    if (!clicked) {
+      return { ok: false, error: `กดปุ่ม "เอา ลิงก์" (trusted) ไม่สำเร็จ (ติ๊กไว้ ${tickedCount} ชิ้น)` };
+    }
+
+    if (captureMode) {
+      let csvText = "";
+      const waitStart = Date.now();
+      while (Date.now() - waitStart < 8000) {
+        await sleep(350);
+        try {
+          const popRes = await chrome.runtime.sendMessage({ type: "SHOPEE_CSV_CAPTURE_POP" });
+          if (popRes?.ok && popRes.csvText) {
+            csvText = popRes.csvText;
+            break;
+          }
+        } catch { }
+      }
+      await closeExportModal();
+      return { ok: true, csvText };
+    }
+
+    await sleep(3000);
+    return { ok: true, csvText: "" };
+  }
+
+  async function searchAndLocateItem(item, { checkCurrentFirst = false, jobId = "" } = {}) {
+    if (checkCurrentFirst) {
+      const current = findMatchingCard(item, { allowSingleCardFallback: false });
+      if (current) return current;
+    }
+
+    const candidates = [];
+    const seen = new Set();
+    const pushCandidate = (query, allowSingle) => {
+      const q = String(query || "").trim();
+      if (!q || seen.has(q)) return;
+      seen.add(q);
+      candidates.push({ query: q, allowSingle });
+    };
+
+    if (item?.canonicalUrl) pushCandidate(item.canonicalUrl, true);
+    if (item?.productUrl && !/s\.shopee\.co\.th|shp\.ee|affiliate\.shopee\.co\.th/i.test(item.productUrl)) {
+      pushCandidate(item.productUrl, true);
+    }
+    if (item?.productId) pushCandidate(String(item.productId), false);
+    if (item?.name) pushCandidate(String(item.name).trim().slice(0, 60), false);
+
+    for (const candidate of candidates) {
+      reportProgress(`ค้นหาบน Affiliate: ${candidate.query.slice(0, 48)}`, jobId);
+      await submitSearchQuery(candidate.query, { timeoutMs: 6500, expectedProductId: item?.productId || "" });
+      const found = findMatchingCard(item, { allowSingleCardFallback: candidate.allowSingle });
+      if (found) return found;
+    }
+    return null;
+  }
+
+  async function tickAndScrapeLocated(located, fallbackItem) {
+    stripNewCardAnchors();
+    try {
+      if (!isChecked(located.box)) {
+        await tickCheckbox(located.box);
+      }
+      if (!isChecked(located.box)) return null;
+      const scraped = scrapeCard(located.card);
+      if (scraped) return scraped;
+      return fallbackItem?.productId ? {
+        productId: String(fallbackItem.productId),
+        product_id: String(fallbackItem.productId),
+        name: fallbackItem.name || "",
+        productUrl: fallbackItem.canonicalUrl || fallbackItem.productUrl || "",
+        source: "shopee"
+      } : null;
+    } finally {
+      restoreCardAnchors();
+    }
+  }
+
+  async function runByLinks(items = [], jobId = "") {
+    const list = Array.isArray(items) ? items.slice(0, 100) : [];
+    if (!list.length) return { ok: false, error: "ไม่มีลิงก์สินค้า Shopee" };
+
+    reportProgress(`เริ่มค้นหาบน Shopee Affiliate (${list.length} ลิงก์)…`, jobId);
+    const input = await waitFor(findSearchInput, { timeout: 10000 });
+    if (!input) return { ok: false, error: "หาช่องค้นหาไม่เจอ — โครงหน้าอาจเปลี่ยน" };
+    await waitFor(() => findProductCheckboxes().length > 0, { timeout: 8000 });
+    await sleep(400);
+
+    const collected = [];
+    const collectedIds = new Set();
+    const notFound = [];
+
+    const recordCollected = (product) => {
+      if (!product) return;
+      const key = String(product.productId || product.name || "");
+      if (key && collectedIds.has(key)) return;
+      if (key) collectedIds.add(key);
+      collected.push(product);
+    };
+
+    // กรณี 1 ลิงก์: ค้นหา → ติ๊ก → Export CSV ของ Shopee Affiliate ตามปกติ
+    if (list.length === 1) {
+      const located = await searchAndLocateItem(list[0], { checkCurrentFirst: true, jobId });
+      if (!located) {
+        return { ok: true, ticked: 0, products: [], notFound: [list[0]], csvMode: "none" };
+      }
+      reportProgress("เจอสินค้าแล้ว กำลังติ๊กและกด Export CSV…", jobId);
+      const scraped = await tickAndScrapeLocated(located, list[0]);
+      if (!scraped) {
+        return { ok: false, error: "เจอสินค้าใน Shopee Affiliate แต่ติ๊ก checkbox ไม่สำเร็จ" };
+      }
+      recordCollected(scraped);
+      const exp = await triggerBulkExport(1, { captureMode: false });
+      if (!exp.ok) return exp;
+      return { ok: true, ticked: 1, products: collected, notFound, csvMode: "native" };
+    }
+
+    // กรณีหลายลิงก์: หาและติ๊กชิ้นแรกที่เจอ จากนั้นลองค้นหาชิ้นถัดไปเพื่อตรวจว่า Shopee คงสถานะติ๊กข้ามการค้นหาหรือไม่
+    let firstMatchedItem = null;
+    let firstMatchedProduct = null;
+    let nextIndex = 0;
+
+    for (let i = 0; i < list.length; i++) {
+      const located = await searchAndLocateItem(list[i], { checkCurrentFirst: i === 0, jobId });
+      if (!located) {
+        notFound.push(list[i]);
+        continue;
+      }
+      const scraped = await tickAndScrapeLocated(located, list[i]);
+      if (!scraped) {
+        notFound.push(list[i]);
+        continue;
+      }
+      firstMatchedItem = list[i];
+      firstMatchedProduct = scraped;
+      nextIndex = i + 1;
+      break;
+    }
+
+    if (!firstMatchedItem) {
+      return { ok: true, ticked: 0, products: [], notFound, csvMode: "none" };
+    }
+
+    // ถ้าชิ้นแรกที่เจอเป็นชิ้นสุดท้ายพอดี → Export CSV ทันที
+    if (nextIndex >= list.length) {
+      recordCollected(firstMatchedProduct);
+      reportProgress("กำลังกด Export CSV บน Shopee Affiliate…", jobId);
+      const exp = await triggerBulkExport(1, { captureMode: false });
+      if (!exp.ok) return exp;
+      return { ok: true, ticked: 1, products: collected, notFound, csvMode: "native" };
+    }
+
+    // ค้นหาลิงก์ถัดไป แล้วตรวจว่า batch-bar จากชิ้นแรกยังอยู่หรือไม่ (ก่อนติ๊กชิ้นที่ 2)
+    const secondItem = list[nextIndex];
+    const secondLocated = await searchAndLocateItem(secondItem, { checkCurrentFirst: false, jobId });
+    const batchCountAfterSearch = getBatchSelectedCount();
+    const selectionPersisted = Boolean(findBulkButton()) && batchCountAfterSearch !== 0;
+
+    if (selectionPersisted) {
+      reportProgress("ติ๊กสะสมข้ามการค้นหาได้ — กำลังไล่ติ๊กลิงก์ที่เหลือ…", jobId);
+      recordCollected(firstMatchedProduct);
+
+      if (secondLocated) {
+        const scraped2 = await tickAndScrapeLocated(secondLocated, secondItem);
+        if (scraped2) recordCollected(scraped2);
+        else notFound.push(secondItem);
+      } else {
+        notFound.push(secondItem);
+      }
+
+      for (let i = nextIndex + 1; i < list.length; i++) {
+        const located = await searchAndLocateItem(list[i], { checkCurrentFirst: false, jobId });
+        if (!located) {
+          notFound.push(list[i]);
+          continue;
+        }
+        const scraped = await tickAndScrapeLocated(located, list[i]);
+        if (scraped) recordCollected(scraped);
+        else notFound.push(list[i]);
+      }
+
+      reportProgress(`ติ๊กครบ ${collected.length} รายการ กำลังกด Export CSV…`, jobId);
+      const exp = await triggerBulkExport(collected.length, { captureMode: false });
+      if (!exp.ok) return exp;
+      return { ok: true, ticked: collected.length, products: collected, notFound, csvMode: "native" };
+    }
+
+    // กรณี Shopee ล้างการติ๊กเมื่อค้นหาใหม่ → ดัก CSV ของแต่ละลิงก์แล้วรวมเป็นไฟล์ CSV เดียว
+    reportProgress("กำลังดักจับและรวม CSV ของแต่ละลิงก์เป็นไฟล์เดียว…", jobId);
+    const capturedEntries = [];
+    try {
+      await chrome.runtime.sendMessage({ type: "SHOPEE_CSV_CAPTURE_START" });
+
+      const exportSingle = async (item, orderIndex, preLocated = null) => {
+        const located = preLocated || await searchAndLocateItem(item, { checkCurrentFirst: false, jobId });
+        if (!located) {
+          notFound.push(item);
+          return;
+        }
+        const scraped = await tickAndScrapeLocated(located, item);
+        if (!scraped) {
+          notFound.push(item);
+          return;
+        }
+        recordCollected(scraped);
+        reportProgress(`กำลังดึง CSV รายการที่ ${collected.length}/${list.length}…`, jobId);
+        const exp = await triggerBulkExport(1, { captureMode: true });
+        if (exp.ok && exp.csvText) {
+          capturedEntries.push({ orderIndex, csvText: exp.csvText });
+        }
+      };
+
+      // ชิ้นที่ 2 อยู่บนหน้าจอแล้ว ส่งออกก่อนเลย
+      if (secondLocated) {
+        await exportSingle(secondItem, nextIndex, secondLocated);
+      } else {
+        notFound.push(secondItem);
+      }
+
+      for (let i = nextIndex + 1; i < list.length; i++) {
+        await exportSingle(list[i], i);
+      }
+
+      // กลับมาส่งออกชิ้นแรก (ที่โดนล้างติ๊กตอนค้นหาชิ้นที่ 2)
+      await exportSingle(firstMatchedItem, 0);
+    } finally {
+      try {
+        await chrome.runtime.sendMessage({ type: "SHOPEE_CSV_CAPTURE_STOP" });
+      } catch { }
+    }
+
+    capturedEntries.sort((a, b) => a.orderIndex - b.orderIndex);
+    const capturedCsvs = capturedEntries.map((entry) => entry.csvText);
+
+    return {
+      ok: true,
+      ticked: collected.length,
+      products: collected,
+      notFound,
+      csvMode: capturedCsvs.length > 0 ? "merged" : "native_multiple",
+      capturedCsvs
+    };
   }
 
   async function waitPageLoadAfterAction(oldSignature, timeoutMs = 8000) {
@@ -516,7 +918,7 @@
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
-    if (msg?.type === "SHOPEE_PING") { reply({ pong: true }); return false; }
+    if (msg?.type === "SHOPEE_PING") { reply({ pong: true, supportsLinks: true }); return false; }
     if (msg?.type === "SHOPEE_RUN") {
       run(
         msg.keyword,
@@ -529,6 +931,19 @@
         .then(reply)
         .catch((err) => reply({ ok: false, error: err?.message || String(err) }));
       return true; // async
+    }
+    if (msg?.type === "SHOPEE_RUN_LINKS") {
+      const jobId = String(msg.jobId || "");
+      // ตอบกลับทันที (return false) แล้วส่งผลผ่าน SHOPEE_LINK_JOB_FINISH + storage
+      // เพื่อไม่ให้ message channel ค้างและถูก Chrome MV3 ปิดกลางทาง
+      reply({ accepted: true, jobId });
+      runByLinks(msg.items, jobId)
+        .then((result) => chrome.runtime.sendMessage({ type: "SHOPEE_LINK_JOB_FINISH", payload: { jobId, result } }).catch(() => {}))
+        .catch((err) => chrome.runtime.sendMessage({
+          type: "SHOPEE_LINK_JOB_FINISH",
+          payload: { jobId, result: { ok: false, error: err?.message || String(err) } }
+        }).catch(() => {}));
+      return false;
     }
     return false;
   });

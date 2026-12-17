@@ -39,12 +39,13 @@
   </div>
   <div class="section__body">
     <form id="shopee-link-form" class="section__body" aria-labelledby="shopee-link-label" method="post">
+      <p class="hint">วางลิงก์สินค้า Shopee (ใส่ได้ 1 หรือหลายลิงก์ บรรทัดละ 1 ลิงก์) เพื่อค้นหาผ่าน affiliate.shopee.co.th แล้ว Export CSV + ดึงรูปทำวิดีโอเหมือนแบบปกติ (ต้องล็อกอิน Shopee Affiliate ใน Chrome ก่อน)</p>
       <div class="field">
-        <label id="shopee-link-label" class="field__label" for="shopee-product-url">ลิงก์สินค้า Shopee</label>
-        <input id="shopee-product-url" name="productUrl" class="input" type="url" placeholder="https://shopee.co.th/product/…" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="shopee-link-status" required>
+        <label id="shopee-link-label" class="field__label" for="shopee-product-url">ลิงก์สินค้า Shopee (บรรทัดละ 1 ลิงก์)</label>
+        <textarea id="shopee-product-url" name="productUrl" class="textarea" rows="3" placeholder="https://shopee.co.th/product/…&#10;https://s.shopee.co.th/…" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="shopee-link-status" required></textarea>
       </div>
-      <button class="button button--primary button--full" type="submit">ดึงสินค้าจากลิงก์</button>
-      <div id="shopee-link-status" class="hint" role="status"></div>
+      <button class="button button--primary button--full" type="submit">ดึงจากลิงก์ → Export CSV + ทำวิดีโอ</button>
+      <div id="shopee-link-status" class="hint" role="status" aria-live="polite"></div>
     </form>
 
     <hr style="border:0;border-top:1px solid var(--line);margin:14px 0;">

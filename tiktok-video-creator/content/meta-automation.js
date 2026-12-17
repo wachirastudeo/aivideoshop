@@ -7,22 +7,32 @@
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   const check = () => { if (stopped) throw new Error('Meta AI generation stopped'); };
   const visible = element => !!element?.getClientRects().length;
-  const composer = () => [...document.querySelectorAll('[data-testid="composer-input"][contenteditable="true"], [contenteditable="true"][role="textbox"]')].find(visible);
+  const composer = () => [
+    ...document.querySelectorAll('[data-testid="composer-input"][contenteditable="true"], [contenteditable="true"][role="textbox"], [data-testid="composer-input"], div[contenteditable="true"][aria-label]')
+  ].find(visible);
   const label = element => (element.getAttribute('aria-label') || element.textContent || '').trim();
-  const button = expression => [...document.querySelectorAll('button')].find(element => visible(element) && !element.disabled && expression.test(label(element)));
+  const button = expression => [...document.querySelectorAll('button, [role="button"]')].find(element => visible(element) && !element.disabled && element.getAttribute?.('aria-disabled') !== 'true' && expression.test(label(element)));
   const conversationLinks = () => [...document.querySelectorAll('a[href]')].filter(link => {
     const url = new URL(link.href, location.href);
     return url.origin === location.origin && url.pathname.startsWith('/prompt/');
   });
-  const report = stage => chrome.storage.local.set({[`metaJob:${activeJobId}`]:{stage,pageUrl:location.href,updatedAt:Date.now()}});
+  const report = stage => {
+    try {
+      chrome.runtime.sendMessage({ type: 'PIPELINE_LOG', payload: { level: 'info', message: `[Meta AI] ${stage}` } }).catch(() => {});
+    } catch {}
+    return chrome.storage.local.set({[`metaJob:${activeJobId}`]:{stage,pageUrl:location.href,updatedAt:Date.now()}});
+  };
   function generationFailure(text) {
     let code = '';
-    if (/quota.*(?:exhausted|reached)|reached your limit|daily limit|generation limit|wait until tomorrow/i.test(text)) code = 'META_QUOTA';
-    else if (/blocked by (?:our|the) security system/i.test(text)) code = 'META_SECURITY_BLOCK';
+    if (/quota.*(?:exhausted|reached)|reached your limit|daily limit|generation limit|wait until tomorrow|ถึงขีดจำกัด|โควต้า.*หมด/i.test(text)) code = 'META_QUOTA';
+    else if (/blocked by (?:our|the) security system|ถูกบล็อกโดยระบบความปลอดภัย/i.test(text)) code = 'META_SECURITY_BLOCK';
     else if (/video generation is not available|can(?:not|'t) (?:create|produce|generate).*video/i.test(text)) code = 'META_UNAVAILABLE';
-    else if (/try again later|something went wrong/i.test(text)) code = 'META_GENERATION_FAILED';
+    else if (/try again later|something went wrong|(?:an |there was an )?error (?:occurred|generating|creating|processing)|(?:unable to|failed to|couldn't|could not) (?:generate|create|render|make).*(?:video|image|media)|(?:video|image) generation failed|เกิดข้อผิดพลาด|มีบางอย่างผิดพลาด|สร้าง(?:วิดีโอ|ภาพ)ไม่สำเร็จ|ไม่สามารถสร้าง(?:วิดีโอ|ภาพ)?ได้|ลองใหม่ภายหลัง/i.test(text)) code = 'META_GENERATION_FAILED';
     if (!code) return null;
-    return Object.assign(new Error(`Meta AI: ${text.trim().slice(0,500)}`),{code,retryable:code === 'META_GENERATION_FAILED' && /something went wrong/i.test(text)});
+    return Object.assign(
+      new Error(`Meta AI: ${text.trim().slice(0,500)}`),
+      { code, retryable: code === 'META_GENERATION_FAILED' && !/try again later|ลองใหม่ภายหลัง/i.test(text) }
+    );
   }
   async function waitFor(find, description, timeout = 30000) {
     const deadline = Date.now() + timeout;
@@ -57,11 +67,14 @@
   });
   async function upload(dataUrls) {
     if (!dataUrls.length) return;
-    const uploadedCount = () => [...document.querySelectorAll('button[aria-label="Remove image"], button[aria-label*="remove image" i], button[aria-label*="ลบรูป" i], button[aria-label*="ลบภาพ" i], button[aria-label*="ลบไฟล์" i], [role="button"][aria-label="Remove image"], [role="button"][aria-label*="ลบรูป" i]')].filter(visible).length;
+    const uploadedCount = () => [...document.querySelectorAll('button[aria-label="Remove image"], button[aria-label*="remove image" i], button[aria-label*="remove file" i], button[aria-label*="remove attachment" i], button[aria-label*="ลบรูป" i], button[aria-label*="ลบภาพ" i], button[aria-label*="ลบไฟล์" i], [role="button"][aria-label="Remove image"], [role="button"][aria-label*="remove image" i], [role="button"][aria-label*="ลบรูป" i], [role="button"][aria-label*="ลบภาพ" i], [role="button"][aria-label*="ลบไฟล์" i]')].filter(visible).length;
     for (const [index,dataUrl] of dataUrls.entries()) {
       let input = document.querySelector('input[type="file"]');
       if (!input) {
-        (button(/^Add attachment$/i) || button(/เพิ่มไฟล์แนบ|แนบไฟล์|add attachment/i))?.click();
+        const attachBtn = button(/^Add attachment$/i)
+          || button(/เพิ่มไฟล์แนบ|แนบไฟล์|เพิ่มรูป|เพิ่มภาพ|เพิ่มสื่อ|อัปโหลด|add attachment|add media|add image|add photo|attach|upload/i)
+          || [...document.querySelectorAll('[data-testid*="attach" i], [data-testid*="upload" i]')].find(visible);
+        attachBtn?.click();
         input = await waitFor(()=>document.querySelector('input[type="file"]'),'upload file input');
       }
       const blob = await (await fetch(dataUrl)).blob();
@@ -78,23 +91,37 @@
     await pause(1200);
   }
   async function enterPrompt(text) {
+    const userMessageSelector = '[aria-label="Your message"], [aria-label*="ข้อความของคุณ" i]';
+    const alertSelector = '[role="alert"], [class*="error" i]';
     const previousLinks = new Set((typeof conversationLinks === 'function' ? conversationLinks() : []).map(link => link.href));
     const previousPath = location.pathname;
-    const previousMessages = new Set(document.querySelectorAll('[aria-label="Your message"]'));
-    const editor = await waitFor(composer,'New chat composer');
-    editor.focus();
-    const response = await chrome.runtime.sendMessage({ type: 'META_INSERT_TEXT', payload: { text, clear: false } });
-    if (!response?.ok) {
-      const transfer = new DataTransfer();
-      transfer.setData('text/plain', text);
-      editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+    const previousMessages = new Set(document.querySelectorAll(userMessageSelector));
+    const previousAlerts = new Map();
+    for (const item of document.querySelectorAll(alertSelector)) {
+      previousAlerts.set(item, (item.innerText || item.textContent || '').trim());
     }
-    await waitFor(() => {
+    const editor = await waitFor(composer,'New chat composer');
+    editor.click?.();
+    editor.focus?.();
+    const response = await chrome.runtime.sendMessage({ type: 'META_INSERT_TEXT', payload: { text, clear: false } });
+    const textSample = text.slice(0, 40).trim();
+    const hasPromptText = () => {
       const current = composer();
       if (!current) return false;
-      const textSample = text.slice(0, 40).trim();
       return current.textContent?.includes(textSample) || current.innerText?.includes(textSample);
-    }, 'prompt insertion');
+    };
+    if (!response?.ok || !hasPromptText()) {
+      await pause(200);
+      if (!hasPromptText()) {
+        const targetEditor = composer() || editor;
+        targetEditor?.click?.();
+        targetEditor?.focus?.();
+        const transfer = new DataTransfer();
+        transfer.setData('text/plain', text);
+        targetEditor?.dispatchEvent?.(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+      }
+    }
+    await waitFor(hasPromptText, 'prompt insertion');
 
     // Wait briefly for Lexical state update to enable Send button
     await pause(800);
@@ -148,9 +175,21 @@
     // Meta can save a submitted chat while leaving the home composer visible.
     // Follow only this submission's newly created history link; never resubmit.
     let openedHistory = false;
+    let composerClearedAt = 0;
     await waitFor(async () => {
-      const message = [...document.querySelectorAll('[aria-label="Your message"]')].at(-1);
+      const message = [...document.querySelectorAll(userMessageSelector)].at(-1);
       if (location.pathname.startsWith('/prompt/') && message && (location.pathname !== previousPath || !previousMessages.has(message))) return true;
+      // Follow-up in an existing chat (e.g. "ทำใหม่"): if Meta localized the message aria-label,
+      // confirm submission once the composer clears and stays empty.
+      if (previousPath.startsWith('/prompt/') && location.pathname === previousPath) {
+        const currentText = (composer()?.textContent || composer()?.innerText || '').trim();
+        if (!currentText) {
+          composerClearedAt ||= Date.now();
+          if (Date.now() - composerClearedAt >= 800) return true;
+        } else {
+          composerClearedAt = 0;
+        }
+      }
       if (!openedHistory) {
         const newLinks = (typeof conversationLinks === 'function' ? conversationLinks() : []).filter(item => !previousLinks.has(item.href));
         const link = newLinks.find(item => label(item).includes(text.slice(0, 40))) || (newLinks.length === 1 ? newLinks[0] : null);
@@ -163,7 +202,13 @@
         discardBtn.click();
       }
 
-      const alertText = [...document.querySelectorAll('[role="alert"], [class*="error" i]')].map(item=>item.innerText || item.textContent || '').join('\n');
+      const alertText = [...document.querySelectorAll(alertSelector)]
+        .map(item => {
+          const current = (item.innerText || item.textContent || '').trim();
+          return current && previousAlerts.get(item) !== current ? current : '';
+        })
+        .filter(Boolean)
+        .join('\n');
       const failure = generationFailure(alertText);
       if (failure) throw failure;
       return false;
@@ -172,7 +217,7 @@
   const mediaUrl = element => element.currentSrc || element.src || element.querySelector('source')?.src || '';
   function responseMedia(kind) {
     // Only generated assistant messages; never source uploads or the media library.
-    const responses = [...document.querySelectorAll('[aria-label="Meta AI response"]')];
+    const responses = [...document.querySelectorAll('[aria-label="Meta AI response"], [aria-label*="Meta AI" i][aria-label*="response" i], [aria-label*="Meta AI" i][aria-label*="ตอบ"], [aria-label*="คำตอบจาก Meta AI" i], [aria-label*="การตอบกลับของ Meta AI" i]')];
     const response = responses.at(-1);
     if (!response) return [];
     return [...response.querySelectorAll(kind === 'video' ? 'video' : 'img')]
@@ -231,8 +276,14 @@
     if (multipart) await selectThinkingMode();
     await report(`uploading-${kind}-reference`);
     await upload(references);
+    const responseSelector = '[aria-label="Meta AI response"], [aria-label*="Meta AI" i][aria-label*="response" i], [aria-label*="Meta AI" i][aria-label*="ตอบ"], [aria-label*="คำตอบจาก Meta AI" i], [aria-label*="การตอบกลับของ Meta AI" i]';
+    const alertSelector = '[role="alert"], [class*="error" i]';
     const existing = new Set(responseMedia(kind).map(item=>item.url));
-    const oldResponses = new Set(document.querySelectorAll('[aria-label="Meta AI response"]'));
+    const oldResponses = new Set(document.querySelectorAll(responseSelector));
+    const handledAlerts = new Map();
+    for (const item of document.querySelectorAll(alertSelector)) {
+      handledAlerts.set(item, (item.innerText || item.textContent || '').trim());
+    }
     const multiScene = !/META 10-SECOND SINGLE-SCENE(?: (?:FASHION (?:SELFIE|LOWER-BODY)|CANDID ACTIVITY))? PLAN:/.test(prompt);
     const phoneFilmInstallation = kind === 'video' && /META PHONE FILM INSTALLATION:/.test(prompt);
     const isFashionSelfie = /FASHION SELFIE MODE/i.test(prompt);
@@ -306,19 +357,35 @@
     await enterPrompt([multipart, ...opening, metaLocationDirection(prompt, kind), presenterDelivery, content, exportReminder].filter(Boolean).join('\n').trim());
     await report(`generating-${kind}`);
     let redoAttempts = 0;
-    let lastFailedResponse = null;
     const rejectedVideos = new Map();
     let completedAt;
     const output = await waitFor(async ()=>{
-      const response = [...document.querySelectorAll('[aria-label="Meta AI response"]')].filter(item=>!oldResponses.has(item)).at(-1);
+      const allResponses = [...document.querySelectorAll(responseSelector)];
+      const response = allResponses.filter(item=>!oldResponses.has(item)).at(-1);
+      const alertNodes = [...document.querySelectorAll(alertSelector)];
+      const newAlertTexts = [];
+      for (const item of alertNodes) {
+        const alertText = (item.innerText || item.textContent || '').trim();
+        if (!alertText || handledAlerts.get(item) === alertText) continue;
+        newAlertTexts.push(alertText);
+      }
       const text = [
-        response?.innerText || '',
-        ...[...document.querySelectorAll('[role="alert"], [class*="error" i]')].map(item=>item.innerText || item.textContent || '')
-      ].join('\n');
+        response?.innerText || response?.textContent || '',
+        ...newAlertTexts
+      ].filter(Boolean).join('\n');
 
-      if (/something went wrong/i.test(text) && redoAttempts < 2 && response && response !== lastFailedResponse) {
-        lastFailedResponse = response;
+      const failure = generationFailure(text);
+      const hasNewMedia = response && responseMedia(kind).some(item => !existing.has(item.url));
+
+      if (failure && failure.code === 'META_GENERATION_FAILED' && failure.retryable && !hasNewMedia && redoAttempts < 2 && (response || newAlertTexts.length > 0)) {
+        // Mark the failed response and current alert nodes as handled BEFORE sending "ทำใหม่"
+        // so the very next poll waits for Meta AI's new reply instead of throwing on the old error.
+        allResponses.forEach(item => oldResponses.add(item));
+        for (const item of alertNodes) {
+          handledAlerts.set(item, (item.innerText || item.textContent || '').trim());
+        }
         redoAttempts++;
+        completedAt = undefined;
         await report(`redo-attempt-${redoAttempts}-${kind}`);
         await pause(1200);
         await enterPrompt("ทำใหม่");
@@ -326,7 +393,6 @@
         return null;
       }
 
-      const failure = generationFailure(text);
       if (failure && (!multipart || failure.code !== 'META_UNAVAILABLE')) throw failure;
       if (!response) return null;
       const media = responseMedia(kind).filter(item=>!existing.has(item.url));
@@ -372,31 +438,44 @@
   }
   async function newChat() {
     await waitFor(composer, 'New chat composer', 60000);
-    // If already on the clean home page with no conversation messages, don't trigger unnecessary navigation
-    if (location.pathname === '/' && !document.querySelector('[aria-label="Conversation messages"]')) {
-      const currentComposer = composer();
-      if (currentComposer && !currentComposer.textContent?.trim()) {
-        return;
-      }
+    const hasMessages = () => Boolean(document.querySelector(
+      '[aria-label="Your message"], [aria-label*="ข้อความของคุณ" i], [aria-label="Meta AI response"], [aria-label*="Meta AI" i][aria-label*="response" i], [aria-label*="Meta AI" i][aria-label*="ตอบ"], [aria-label*="คำตอบจาก Meta AI" i]'
+    ));
+    // ถ้าอยู่หน้าแรก (/) และยังไม่มีข้อความแชทเก่า ถือว่าพร้อมใช้งานทันที — ห้ามสั่ง location.href reload เพราะจะฆ่า content script ที่กำลังรันอยู่!
+    if (location.pathname === '/' && !hasMessages()) {
+      return;
     }
-    const findNewChatLink = () => [...document.querySelectorAll('a')].find(link => visible(link) && (/^new chat/i.test(link.textContent.trim()) || link.getAttribute('aria-label')?.includes('New chat')) && new URL(link.href, location.href).pathname === '/');
+    const isNewChatLabel = text => /^(?:new chat|แชทใหม่|การแชทใหม่|สนทนาใหม่)$/i.test(text) || /new chat|แชทใหม่|สนทนาใหม่/i.test(text);
+    const findNewChatLink = () => {
+      const anchors = [...document.querySelectorAll('a[href]')].filter(visible);
+      const byAnchor = anchors.find(link => {
+        try {
+          return new URL(link.href, location.href).pathname === '/' && isNewChatLabel(label(link));
+        } catch {
+          return false;
+        }
+      });
+      if (byAnchor) return byAnchor;
+      return [...document.querySelectorAll('button, [role="button"]')].find(el => visible(el) && !el.disabled && isNewChatLabel(label(el)))
+        || anchors.find(link => {
+          try { return new URL(link.href, location.href).pathname === '/'; } catch { return false; }
+        });
+    };
     const link = findNewChatLink();
-    if (link) {
-      await click(link);
-    } else {
-      location.href = 'https://www.meta.ai/';
+    if (!link) {
+      // ไม่เจอปุ่ม New chat — ห้ามตั้ง location.href (จะรีโหลดและฆ่างานที่กำลังรัน) ให้ทำงานต่อในหน้าปัจจุบัน
+      return;
     }
+    await click(link);
     await waitFor(async () => {
-      // Check if "Discard prompt?" confirmation dialog popped up
-      const discardBtn = button(/^discard$/i) || [...document.querySelectorAll('button')].find(b => visible(b) && !b.disabled && /discard/i.test(label(b)));
+      // Check if "Discard prompt?" confirmation dialog popped up (English & Thai)
+      const discardBtn = button(/^(?:discard|ละทิ้ง|ทิ้ง)$/i) || [...document.querySelectorAll('button, [role="button"]')].find(b => visible(b) && !b.disabled && /discard|ละทิ้ง/i.test(label(b)));
       if (discardBtn) {
         discardBtn.click();
         await pause(500);
       }
-      return composer() && (!document.querySelector('[aria-label="Conversation messages"]') || location.pathname === '/');
-    }, 'empty New chat', 15000).catch(() => {
-      if (location.pathname !== '/') location.href = 'https://www.meta.ai/';
-    });
+      return composer() && (!hasMessages() || location.pathname === '/');
+    }, 'empty New chat', 15000).catch(() => {});
   }
   async function generateWithRetry(kind, prompt, references, parts = 1) {
     for (let attempt = 0; attempt < 2; attempt++) {

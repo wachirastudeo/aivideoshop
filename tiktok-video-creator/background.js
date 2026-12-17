@@ -1,6 +1,15 @@
 import { fetchShowcaseProducts } from "./modules/tiktok-api.js";
 import { resolveProductUrl } from "./modules/prompt-builder.js";
 import { readMp4VideoMetadata } from "./modules/meta-video.js";
+import {
+  SHOPEE_OFFER_URL,
+  SHOPEE_PRODUCT_HOSTS,
+  SHOPEE_SHORT_HOSTS,
+  parseShopeeUrl,
+  extractShopeeIds,
+  shopeeProductId,
+  mergeShopeeCsvTexts
+} from "./modules/shopee-links.js";
 const lastWindowFocusTime = {};
 
 async function focusTabAndWindowIfNeeded(tabId, windowId) {
@@ -102,6 +111,12 @@ async function routeMessage(message, sender) {
   switch (message?.type) {
     case "FETCH_PRODUCTS":          return fetchShowcaseProducts(message.payload);
     case "PULL_SHOPEE_PRODUCTS":     return pullShopeeProducts(message.payload);
+    case "SHOPEE_CHECK_AFFILIATE_LOGIN": return checkShopeeAffiliateLogin();
+    case "SHOPEE_EXPORT_LINKS":      return exportShopeeLinks(message.payload);
+    case "SHOPEE_LINK_JOB_FINISH":   return finishShopeeLinkJob(message.payload, sender);
+    case "SHOPEE_CSV_CAPTURE_START": return startShopeeCsvCapture(sender?.tab?.id);
+    case "SHOPEE_CSV_CAPTURE_POP":   return popShopeeCsvCapture(sender?.tab?.id);
+    case "SHOPEE_CSV_CAPTURE_STOP":  return stopShopeeCsvCapture(sender?.tab?.id);
     case "SHOPEE_CLICK_POINT":       return clickPointWithDebugger(message.payload, sender, { detachAfter: true });
     case "SHOPEE_FETCH_IMAGES":      return readShopeeProductPage(message.payload);
     case "SHOPEE_IMPORT_PRODUCT":    return readShopeeProductPage(message.payload, true);
@@ -926,7 +941,7 @@ async function fetchMetaJoinedVideo({ url, duration } = {}, sender) {
 }
 
 async function startMetaJob(tabId, payload, version) {
-  const deadline = Date.now() + 25000;
+  const deadline = Date.now() + 45000;
   while (Date.now() < deadline) {
     assertRunNotStopped(version, flowStopVersion);
     const tab = await chrome.tabs.get(tabId);
@@ -1258,23 +1273,6 @@ async function ensureFlowContentScript(tabId) {
   }
 }
 
-const SHOPEE_OFFER_URL = "https://affiliate.shopee.co.th/offer/product_offer";
-const SHOPEE_PRODUCT_HOSTS = new Set(["shopee.co.th", "www.shopee.co.th", "m.shopee.co.th"]);
-const SHOPEE_SHORT_HOSTS = new Set(["s.shopee.co.th", "th.shp.ee"]);
-
-function parseShopeeUrl(value) {
-  if (typeof value !== "string" || !URL.canParse(value)) return null;
-  const url = new URL(value);
-  return url.protocol === "https:" && !url.port && !url.username && !url.password ? url : null;
-}
-
-function shopeeProductId(url) {
-  if (!url || !SHOPEE_PRODUCT_HOSTS.has(url.hostname)) return "";
-  return url.pathname.match(/^\/product\/\d+\/(\d+)\/?$/i)?.[1]
-    || url.pathname.match(/-i\.\d+\.(\d+)\/?$/i)?.[1]
-    || "";
-}
-
 // แท็บที่ใช้เปิดหน้าสินค้าจริงทีละลิงก์เพื่อดึง gallery (reuse ตัวเดียว)
 let shopeeScrapeTabId = null;
 
@@ -1352,17 +1350,33 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
   let product;
   let blocked = false;
   let resolvedConsumerUrl = productUrl;
+  let lastResolvedProductId = inputProductId || "";
+  let lastResolvedCanonicalUrl = extractShopeeIds(inputUrl).canonicalUrl || "";
   let isAffiliate = isOffer;
 
   log(`เริ่มวนลูปตรวจสอบรูปภาพ (สูงสุด 15 วินาที)...`);
   // วนลูปโพลหาสินค้าและรูปภาพจนกว่าจะพบครบ หรือหมดเวลารอ (Timeout 15 วินาที)
   while (Date.now() - startTime < 15000) {
     await delay(500);
+    let currentTab;
     try {
-      const currentTab = await chrome.tabs.get(tab.id);
+      currentTab = await chrome.tabs.get(tab.id);
+    } catch {
+      log(`แท็บสินค้าถูกปิดก่อนดึงรูปเสร็จ`, "warn");
+      break;
+    }
+    try {
       const currentUrl = parseShopeeUrl(currentTab.url);
       if (SHOPEE_PRODUCT_HOSTS.has(currentUrl?.hostname)
-          && /^\/(?:verify\/|anti_bot|captcha)/i.test(currentUrl.pathname)) {
+          && /^\/(?:verify\/|anti_bot|captcha|buyer\/login)/i.test(currentUrl.pathname)) {
+        // กรณีเด้งไปหน้า login/verify ที่มีพารามิเตอร์ next= แนบลิงก์สินค้าจริงอยู่ ให้เก็บ productId/canonicalUrl ไว้ด้วย
+        const nextParam = currentUrl.searchParams.get("next") || currentUrl.searchParams.get("redirect") || "";
+        const nextIds = extractShopeeIds(parseShopeeUrl(nextParam));
+        if (nextIds.productId) {
+          lastResolvedProductId = nextIds.productId;
+          lastResolvedCanonicalUrl = nextIds.canonicalUrl || lastResolvedCanonicalUrl;
+          resolvedConsumerUrl = lastResolvedCanonicalUrl || resolvedConsumerUrl;
+        }
         blocked = true;
         break;
       }
@@ -1401,6 +1415,14 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
 
       const productId = shopeeProductId(currentUrl);
       if (!productId || (includeProduct && inputProductId && inputProductId !== productId)) continue;
+      if (productId) {
+        const currentIds = extractShopeeIds(currentUrl);
+        lastResolvedProductId = productId;
+        if (currentIds.canonicalUrl) {
+          lastResolvedCanonicalUrl = currentIds.canonicalUrl;
+          resolvedConsumerUrl = currentIds.canonicalUrl;
+        }
+      }
       if (!pageArrivedAt) pageArrivedAt = Date.now();
 
       // ดึงข้อมูลรูปภาพจากแกลเลอรี (กระตุ้น lazy thumbnail ในแกลเลอรีเบาๆ 1 ครั้งถ้ายังมี <= 1 รูป)
@@ -1436,7 +1458,8 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
             lastGrowthAt = now;
           }
           if (includeProduct) {
-            resolvedConsumerUrl = currentUrl.href;
+            const resolvedIds = extractShopeeIds(currentUrl);
+            resolvedConsumerUrl = resolvedIds.canonicalUrl || currentUrl.href;
             product = { ...scrapeRes.product, productId };
           }
           const readyMetadata = !includeProduct || product?.price != null;
@@ -1460,17 +1483,45 @@ async function readShopeeProductPage({ productUrl, retryTabId } = {}, includePro
   if (includeProduct) {
     if (blocked) {
       await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
-      return { blocked: true, retryTabId: tab.id };
+      return {
+        blocked: true,
+        retryTabId: tab.id,
+        resolvedProductId: lastResolvedProductId,
+        resolvedCanonicalUrl: lastResolvedCanonicalUrl
+      };
     }
-    if (!isRetry) await chrome.tabs.remove(tab.id).catch(() => {});
-    if (!product) throw new Error("ไม่พบข้อมูลสินค้า กรุณาตรวจสอบว่าลิงก์เปิดหน้าสินค้า Shopee ได้");
+    await chrome.tabs.remove(tab.id).catch(() => {});
+    if (!product) {
+      if (lastResolvedProductId || lastResolvedCanonicalUrl) {
+        return {
+          product: {
+            productId: lastResolvedProductId,
+            name: "",
+            price: null,
+            currency: "THB",
+            displayImageUrl: images[0] || "",
+            imageUrls: images,
+            canonicalUrl: lastResolvedCanonicalUrl || resolvedConsumerUrl,
+            productUrl: lastResolvedCanonicalUrl || resolvedConsumerUrl,
+            offerUrl: isShort ? inputUrl.href : "",
+            stockCount: null,
+            source: "shopee"
+          },
+          partial: true
+        };
+      }
+      throw new Error("ไม่พบข้อมูลสินค้า กรุณาตรวจสอบว่าลิงก์เปิดหน้าสินค้า Shopee ได้");
+    }
+    const finalCanonicalUrl = extractShopeeIds(parseShopeeUrl(resolvedConsumerUrl)).canonicalUrl || lastResolvedCanonicalUrl || resolvedConsumerUrl;
     return {
       product: {
         ...product,
         currency: "THB",
         displayImageUrl: images[0],
         imageUrls: images,
-        productUrl: isOffer ? resolvedConsumerUrl : inputUrl.href,
+        canonicalUrl: finalCanonicalUrl,
+        productUrl: finalCanonicalUrl,
+        offerUrl: isShort ? inputUrl.href : "",
         stockCount: null,
         source: "shopee"
       }
@@ -1693,25 +1744,324 @@ async function pullShopeeProducts({ keyword, count, mode, minCommission, minSale
   }
 }
 
-async function ensureShopeeContentScript(tabId) {
-  if (await waitForShopeeReady(tabId, 2500)) return;
+function waitForTabNavigationComplete(tabId, triggerNavigation, timeoutMs = 15000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => finish(), timeoutMs);
+    function finish() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listener);
+      resolve();
+    }
+    function listener(updatedTabId, changeInfo) {
+      if (updatedTabId === tabId && changeInfo.status === "complete") {
+        finish();
+      }
+    }
+    chrome.tabs.onUpdated.addListener(listener);
+    Promise.resolve()
+      .then(triggerNavigation)
+      .catch((err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          chrome.tabs.onUpdated.removeListener(listener);
+          reject(err);
+        }
+      });
+  });
+}
+
+async function openShopeeAffiliateOfferTab({ reloadIfAlreadyThere = true, forceActive = false } = {}) {
+  const { settings = {} } = await chrome.storage.sync.get("settings");
+  const focusTabs = forceActive || settings.focusTabs === true;
+
+  const existing = await chrome.tabs.query({ url: "https://affiliate.shopee.co.th/*" });
+  let tab = existing[0];
+  if (tab) {
+    const alreadyOnOffer = String(tab.url || "").split(/[?#]/)[0].replace(/\/$/, "") === SHOPEE_OFFER_URL;
+    const needsNav = reloadIfAlreadyThere || !alreadyOnOffer;
+    const updateOpts = {};
+    if (focusTabs) updateOpts.active = true;
+    if (needsNav) updateOpts.url = SHOPEE_OFFER_URL;
+    if (needsNav) {
+      await waitForTabNavigationComplete(tab.id, () => chrome.tabs.update(tab.id, updateOpts));
+    } else if (Object.keys(updateOpts).length) {
+      await chrome.tabs.update(tab.id, updateOpts);
+    }
+    if (focusTabs) {
+      try { await chrome.windows.update(tab.windowId, { focused: true }); } catch { }
+    }
+  } else {
+    tab = await chrome.tabs.create({ url: SHOPEE_OFFER_URL, active: focusTabs });
+    await waitForTabComplete(tab.id);
+  }
+
+  tab = await chrome.tabs.get(tab.id);
+  if (/\/login|\/seller\/login|account.*login/i.test(tab.url || "")) {
+    await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+    throw new Error("ยังไม่ได้ล็อกอิน Shopee Affiliate — ล็อกอินในแท็บที่เปิดแล้วลองใหม่");
+  }
+  return tab;
+}
+
+async function checkShopeeAffiliateLogin() {
+  const tab = await openShopeeAffiliateOfferTab({ reloadIfAlreadyThere: false, forceActive: false });
+  return { tabId: tab.id };
+}
+
+function utf8ToBase64(text) {
+  const bytes = new TextEncoder().encode(String(text || ""));
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function formatCsvTimestamp() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+async function exportShopeeLinks({ jobId, items } = {}) {
+  const list = Array.isArray(items) ? items.filter(Boolean).slice(0, 100) : [];
+  if (!list.length) throw new Error("ไม่มีลิงก์สินค้า Shopee");
+  const resolvedJobId = String(jobId || crypto.randomUUID());
+
+  const tab = await openShopeeAffiliateOfferTab({ reloadIfAlreadyThere: false, forceActive: true });
+  await ensureShopeeContentScript(tab.id, { requireLinksSupport: true });
+
+  let ack = await chrome.tabs.sendMessage(tab.id, { type: "SHOPEE_RUN_LINKS", jobId: resolvedJobId, items: list }).catch(() => null);
+  if (!ack?.accepted) {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content/shopee-affiliate.js"] });
+    await delay(400);
+    ack = await chrome.tabs.sendMessage(tab.id, { type: "SHOPEE_RUN_LINKS", jobId: resolvedJobId, items: list }).catch(() => null);
+  }
+  if (!ack?.accepted) {
+    throw new Error("ไม่สามารถเริ่มงานค้นหาในแท็บ Shopee Affiliate ได้ — ลองรีเฟรชหน้า affiliate.shopee.co.th แล้วลองใหม่");
+  }
+
+  return { started: true, jobId: resolvedJobId, tabId: tab.id };
+}
+
+async function finishShopeeLinkJob({ jobId, result } = {}, sender) {
+  const tabId = sender?.tab?.id;
+  const key = jobId ? `shopeeLinkJob:${jobId}` : "";
+  try {
+    if (!result?.ok) {
+      const payload = { ok: false, error: result?.error || "ส่งออก CSV จาก Shopee Affiliate ไม่สำเร็จ" };
+      if (key) await chrome.storage.local.set({ [key]: { done: true, result: payload, updatedAt: Date.now() } });
+      return { finished: true };
+    }
+
+    let csvFilename = "";
+    let csvDownloaded = result.csvMode === "native" || result.csvMode === "native_multiple";
+
+    if (result.csvMode === "merged" && Array.isArray(result.capturedCsvs) && result.capturedCsvs.length > 0) {
+      const mergedCsv = mergeShopeeCsvTexts(result.capturedCsvs);
+      if (mergedCsv) {
+        csvFilename = `shopee_affiliate_links_${formatCsvTimestamp()}.csv`;
+        const dataUrl = `data:text/csv;charset=utf-8;base64,${utf8ToBase64(mergedCsv)}`;
+        const dl = await startAndWaitChromeDownload({
+          url: dataUrl,
+          filename: csvFilename,
+          conflictAction: "uniquify"
+        });
+        if (dl.downloadError) {
+          throw new Error("ดาวน์โหลดไฟล์ CSV รวมไม่สำเร็จ: " + dl.downloadError);
+        }
+        csvDownloaded = true;
+      }
+    }
+
+    const finalResult = {
+      ok: true,
+      ticked: result.ticked || 0,
+      products: result.products || [],
+      notFound: result.notFound || [],
+      csvMode: result.csvMode || "none",
+      csvDownloaded,
+      csvFilename
+    };
+    if (key) await chrome.storage.local.set({ [key]: { done: true, result: finalResult, updatedAt: Date.now() } });
+    return { finished: true };
+  } catch (error) {
+    const errResult = { ok: false, error: error?.message || "ส่งออก CSV จาก Shopee Affiliate ไม่สำเร็จ" };
+    if (key) await chrome.storage.local.set({ [key]: { done: true, result: errResult, updatedAt: Date.now() } });
+    return { finished: true };
+  } finally {
+    if (tabId) {
+      await stopShopeeCsvCapture(tabId).catch(() => {});
+      await detachDebuggerTab(tabId).catch(() => {});
+    }
+  }
+}
+
+async function startShopeeCsvCapture(tabId) {
+  if (!tabId) return { started: false };
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: () => {
+      if (window.__shopeeCsvCapture?.active) {
+        window.__shopeeCsvCapture.queue.length = 0;
+        return;
+      }
+      const state = {
+        active: true,
+        origCreateObjectURL: URL.createObjectURL,
+        origAnchorClick: HTMLAnchorElement.prototype.click,
+        blobs: new Map(),
+        queue: [],
+        clickListener: null
+      };
+
+      const tryCaptureAnchor = (anchor) => {
+        if (!anchor || !state.active) return false;
+        const href = anchor.getAttribute?.("href") || anchor.href || "";
+        const downloadAttr = String(anchor.getAttribute?.("download") || anchor.download || "");
+        const hasDownload = anchor.hasAttribute?.("download") || Boolean(downloadAttr);
+
+        if (href && state.blobs.has(href)) {
+          const entry = state.blobs.get(href);
+          const isCsvLike = downloadAttr.toLowerCase().endsWith(".csv")
+            || /csv|text\/plain|octet-stream/i.test(entry.blob?.type || "")
+            || hasDownload;
+          if (isCsvLike) {
+            entry.textPromise.then((txt) => {
+              if (txt && txt.includes(",")) state.queue.push(txt);
+            }).catch(() => {});
+            return true;
+          }
+        }
+
+        if (/^data:text\/csv/i.test(href)) {
+          try {
+            const commaIdx = href.indexOf(",");
+            if (commaIdx !== -1) {
+              const meta = href.slice(0, commaIdx);
+              const payload = href.slice(commaIdx + 1);
+              let decoded = "";
+              if (/;base64/i.test(meta)) {
+                const bin = atob(payload);
+                const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+                decoded = new TextDecoder("utf-8").decode(bytes);
+              } else {
+                decoded = decodeURIComponent(payload);
+              }
+              if (decoded && decoded.includes(",")) {
+                state.queue.push(decoded);
+                return true;
+              }
+            }
+          } catch { }
+        }
+        return false;
+      };
+
+      URL.createObjectURL = function (obj) {
+        const url = state.origCreateObjectURL.call(URL, obj);
+        if (obj instanceof Blob) {
+          state.blobs.set(url, {
+            blob: obj,
+            textPromise: obj.text().catch(() => "")
+          });
+        }
+        return url;
+      };
+
+      HTMLAnchorElement.prototype.click = function () {
+        if (tryCaptureAnchor(this)) return;
+        return state.origAnchorClick.call(this);
+      };
+
+      state.clickListener = (event) => {
+        const anchor = event.target?.closest?.("a[download]");
+        if (anchor && tryCaptureAnchor(anchor)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      };
+      document.addEventListener("click", state.clickListener, true);
+      window.__shopeeCsvCapture = state;
+    }
+  });
+  return { started: true };
+}
+
+async function popShopeeCsvCapture(tabId) {
+  if (!tabId) return { csvText: "" };
+  try {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      func: () => {
+        const q = window.__shopeeCsvCapture?.queue;
+        return Array.isArray(q) && q.length > 0 ? q.shift() : "";
+      }
+    });
+    return { csvText: result || "" };
+  } catch {
+    return { csvText: "" };
+  }
+}
+
+async function stopShopeeCsvCapture(tabId) {
+  if (!tabId) return { stopped: false };
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      world: "MAIN",
+      func: () => {
+        const state = window.__shopeeCsvCapture;
+        if (!state) return;
+        state.active = false;
+        if (state.origCreateObjectURL) URL.createObjectURL = state.origCreateObjectURL;
+        if (state.origAnchorClick) HTMLAnchorElement.prototype.click = state.origAnchorClick;
+        if (state.clickListener) document.removeEventListener("click", state.clickListener, true);
+        state.blobs?.clear?.();
+        delete window.__shopeeCsvCapture;
+      }
+    });
+    return { stopped: true };
+  } catch {
+    return { stopped: false };
+  }
+}
+
+async function ensureShopeeContentScript(tabId, { requireLinksSupport = false } = {}) {
+  const readyBefore = await waitForShopeeReady(tabId, 2500, { requireLinksSupport });
+  if (readyBefore) return;
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: ["content/shopee-affiliate.js"] });
   } catch (error) {
     throw new Error("inject content script ไปยัง Shopee ไม่สำเร็จ: " + error.message);
   }
-  const ready = await waitForShopeeReady(tabId, 8000);
-  if (!ready) throw new Error("content script ของ Shopee ยังไม่พร้อมหลัง inject");
+  const ready = await waitForShopeeReady(tabId, 8000, { requireLinksSupport });
+  if (!ready) throw new Error("content script ของ Shopee ยังไม่พร้อมหลัง inject (ลองรีเฟรชแท็บ affiliate.shopee.co.th แล้วลองใหม่)");
 }
 
-function waitForShopeeReady(tabId, timeoutMs = 10000) {
+function waitForShopeeReady(tabId, timeoutMs = 10000, { requireLinksSupport = false } = {}) {
   return new Promise((resolve) => {
     const start = Date.now();
     const interval = setInterval(async () => {
       try {
         const response = await chrome.tabs.sendMessage(tabId, { type: "SHOPEE_PING" });
-        clearInterval(interval);
-        resolve(Boolean(response?.pong));
+        const ok = Boolean(response?.pong) && (!requireLinksSupport || Boolean(response?.supportsLinks));
+        if (ok) {
+          clearInterval(interval);
+          resolve(true);
+          return;
+        }
+        if (Date.now() - start > timeoutMs) {
+          clearInterval(interval);
+          resolve(false);
+        }
       } catch {
         if (Date.now() - start > timeoutMs) {
           clearInterval(interval);
