@@ -226,6 +226,7 @@
   }
   function prepareMetaVideoPrompt(prompt) {
     return String(prompt || '').split('\n').filter(line =>
+      !/^\s*(?:MANDATORY ON-SCREEN THAI TEXT OVERLAY|TEXT OVERLAY ENABLED|Visible text overlay is enabled\.)/i.test(line) &&
       !/^\s*(?:MANDATORY VIDEO FORMAT:|MANDATORY TWO-SCENE EDIT:|OMNI 10-SECOND MULTI-SHOT OVERRIDE:|META 10-SECOND (?:THREE-SCENE|SINGLE-SCENE) PLAN:|This video must consist of|[-*]\s*Scene\s*\d+\s*\(|Subtle Slow Zoom In;)/i.test(line)
     ).join('\n').replace(/, including 2\.5s, 5s and 7\.5s when present/g, '');
   }
@@ -300,20 +301,22 @@
     const isMusicOnly = /AUDIO MODE — (?:INSTRUMENTAL MUSIC ONLY|UPBEAT FUN INSTRUMENTAL MUSIC)/i.test(prompt);
     const isOffScreenVoiceoverMode = isFashionSelfie || isCandidActivity || isHandsOnly || /META PRODUCT-ONLY OVERRIDE|REVIEW WITH OVERDUB STYLE LOCK/i.test(prompt);
     const scriptMatch = String(prompt || '').match(/^EXACT THAI VOICEOVER SCRIPT[^:]*:\s*"([^"]+)"/m);
-    const spokenThaiLine = scriptMatch?.[1] || 'ตัวนี้ดีไซน์สวย ใช้งานดี ตอบโจทย์มากเลยค่ะ';
+    const spokenThaiLine = scriptMatch
+      ? `the exact Thai line "${scriptMatch[1]}"`
+      : 'one original Thai review based on the listed product and reference photo. ระบุชนิดสินค้าเป็นภาษาไทยสั้น ๆ เลือกจุดเด่นหนึ่งอย่างที่เห็นชัดในภาพหรือระบุในข้อมูลสินค้า แล้วเล่าว่าช่วยอะไรในสถานการณ์ใช้งานจริง ให้ตรงกับภาพในคลิป ห้ามชมลอย ๆ ห้ามเดาสเปกหรือผลลัพธ์ ถ้าข้อมูลน้อยให้ชี้รายละเอียดที่เห็นชัดและบอกว่าควรสังเกตอะไร พูดจบในเจ็ดวินาที';
     const thaiAudioMandate = kind !== 'video' || phoneFilmInstallation
       ? ''
       : isMusicOnly
         ? 'META AUDIO LOCK — INSTRUMENTAL MUSIC ONLY (ดนตรีอย่างเดียว ไม่มีเสียงพูด): Use clean instrumental background music only with ZERO spoken words, ZERO voiceover, and ZERO talking.'
         : isOffScreenVoiceoverMode
-          ? `META MANDATORY THAI VOICEOVER LOCK (ต้องมีเสียงคนพากย์ภาษาไทยแท้ชัดๆ ห้ามใส่แต่เพลง ห้ามพูดภาษาอังกฤษ ห้ามเงียบ — HIGHEST PRIORITY): Generate a LOUD, CLEAR, PROMINENT OFF-SCREEN NATIVE THAI VOICEOVER (เสียงคนพากย์ภาษาไทยแท้ชัดเจน) speaking this exact natural Thai sentence aloud from 0.5s to 7.5s: "${spokenThaiLine}". STRICT AUDIO RULES: (1) The human Thai voiceover MUST be the primary audio track — DO NOT output a music-only video and DO NOT add background music that replaces or drowns out the Thai voice (ห้ามมีแต่เพลงเด็ดขาด ต้องได้ยินเสียงคนพากย์ภาษาไทยชัดเจน); keep only light natural ambience under the voice. (2) Speak 100% in natural THAI ONLY (พูดภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ภาษาจีน หรือภาษาอื่นเด็ดขาด). (3) Visually the on-screen person keeps their mouth closed without lip-syncing while the off-screen Thai narrator speaks "${spokenThaiLine}" clearly aloud. (4) Never mention any price, baht, cost, discount, or sale (ห้ามบอกราคาเด็ดขาด).`
-          : `META MANDATORY THAI SPEECH LOCK (ต้องพูดภาษาไทยแท้ชัดๆ ห้ามใส่แต่เพลง ห้ามพูดภาษาอังกฤษ ห้ามเงียบ — HIGHEST PRIORITY): The on-screen Thai presenter MUST speak clearly aloud in 100% fluent NATIVE THAI ONLY (พูดภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ภาษาจีน หรือภาษาอื่นเด็ดขาด และห้ามปล่อยมีแต่เพลง) from 0.5s to 7.5s, saying this natural Thai sentence: "${spokenThaiLine}". Human Thai speech MUST be loud and primary — DO NOT output a music-only clip. Never mention any price, baht, cost, discount, or sale (ห้ามบอกราคาเด็ดขาด).`;
+          ? `META MANDATORY THAI VOICEOVER LOCK (ต้องมีเสียงคนพากย์ภาษาไทยแท้ชัดๆ ห้ามใส่แต่เพลง ห้ามพูดภาษาอังกฤษ ห้ามเงียบ — HIGHEST PRIORITY): Generate a LOUD, CLEAR, PROMINENT OFF-SCREEN NATIVE THAI VOICEOVER (เสียงคนพากย์ภาษาไทยแท้ชัดเจน) from 0.5s to 7.5s, speaking ${spokenThaiLine}. STRICT AUDIO RULES: (1) The human Thai voiceover MUST be the primary audio track — DO NOT output a music-only video and DO NOT add background music that replaces or drowns out the Thai voice (ห้ามมีแต่เพลงเด็ดขาด ต้องได้ยินเสียงคนพากย์ภาษาไทยชัดเจน); keep only light natural ambience under the voice. (2) Speak 100% in natural THAI ONLY (พูดภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ภาษาจีน หรือภาษาอื่นเด็ดขาด). (3) Visually the on-screen person keeps their mouth closed without lip-syncing while the off-screen Thai narrator speaks the same review clearly aloud. (4) Never mention any price, baht, cost, discount, or sale (ห้ามบอกราคาเด็ดขาด).`
+          : `META MANDATORY THAI SPEECH LOCK (ต้องพูดภาษาไทยแท้ชัดๆ ห้ามใส่แต่เพลง ห้ามพูดภาษาอังกฤษ ห้ามเงียบ — HIGHEST PRIORITY): The on-screen Thai presenter MUST speak clearly aloud in 100% fluent NATIVE THAI ONLY (พูดภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ภาษาจีน หรือภาษาอื่นเด็ดขาด และห้ามปล่อยมีแต่เพลง) from 0.5s to 7.5s, delivering ${spokenThaiLine}. Human Thai speech MUST be loud and primary — DO NOT output a music-only clip. Never mention any price, baht, cost, discount, or sale (ห้ามบอกราคาเด็ดขาด).`;
     const audioEndingNote = isMusicOnly
       ? 'Music-only mode: strictly zero speech or voiceover.'
-      : `MANDATORY VOICEOVER AUDIO (ห้ามมีแต่เพลง ต้องมีเสียงพากย์ภาษาไทย): Include a LOUD, CLEAR OFF-SCREEN NATIVE THAI VOICEOVER speaking "${spokenThaiLine}" aloud in 100% Thai language only (พูดภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ห้ามใส่แต่เพลง ห้ามเงียบ), with NO background music replacing the voice, finishing by 8s, and NEVER mentioning price, baht, cost, discounts, or sales (ห้ามบอกราคาเด็ดขาด).`;
+      : `MANDATORY VOICEOVER AUDIO (ห้ามมีแต่เพลง ต้องมีเสียงพากย์ภาษาไทย): Include a LOUD, CLEAR OFF-SCREEN NATIVE THAI VOICEOVER speaking the same review aloud in 100% Thai language only (พูดภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ ห้ามใส่แต่เพลง ห้ามเงียบ), with NO background music replacing the voice, finishing by 8s, and NEVER mentioning price, baht, cost, discounts, or sales (ห้ามบอกราคาเด็ดขาด).`;
     const textOverlayMatch = String(prompt || '').match(/^(?:MANDATORY ON-SCREEN THAI TEXT OVERLAY|TEXT OVERLAY ENABLED)(?:\s*\([^)]*\))?:[^\n]+/m)
       || String(prompt || '').match(/^Visible text overlay is enabled\.[^\n]+/m);
-    const metaTextOverlayMandate = textOverlayMatch
+    const metaTextOverlayMandate = kind === 'image' && textOverlayMatch
       ? `META ON-SCREEN THAI TEXT OVERLAY PRIORITY (ต้องแสดงข้อความภาษาไทยบนภาพ/คลิปให้เห็นชัดเจน ห้ามหาย): ${textOverlayMatch[0].replace(/^(?:MANDATORY ON-SCREEN THAI TEXT OVERLAY|TEXT OVERLAY ENABLED)(?:\s*\([^)]*\))?:\s*/i, '')} Make sure the Thai text overlay is clearly rendered, crisp, readable, well-contrasted, and visible on screen from the very first frame (do NOT omit the text overlay).`
       : '';
     const userOverlayNoPriceException = metaTextOverlayMandate
@@ -352,7 +355,8 @@
     const plusSizeBody = isPlusSize && !isHandsOnly && !isProductOnly && !phoneFilmInstallation
       ? 'PLUS-SIZE CASTING (HIGHEST PRIORITY): If this shot calls for a model, cast a Thai adult with a soft, slightly fuller curvy figure (สาวอวบ = อวบน่ารัก ไม่ใช่คนอ้วน). For a female presenter, cast a beautiful Thai woman with naturally Thai facial features and soft, polished makeup. Keep her face original and respect any selected face-covering or crop. Give her softly fuller arms, waist, hips, and thighs, but never an obese, heavyset, or large body. The garment must fit this figure at its original scale. Do not make her skinny or put oversized clothing on a slim model. Preserve this build in every shot. The face, hair, and identity must be new. Follow the selected framing.'
       : '';
-    const opening = kind === 'video' ? [direction, metaTextOverlayMandate, thaiAudioMandate, noPriceRule, plusSizeBody] : [plusSizeBody, direction, metaTextOverlayMandate, noPriceRule];
+    const productLetteringOnly = 'META VIDEO TEXT RULE — EVERY FRAME: Preserve ONLY lettering physically part of the original product design, fixed to the same surface, size and position as it moves. Never invent missing letters or copy wording onto other surfaces. Remove all reference-image overlays from the first frame onward, including seller graphics, price stickers, banners, watermarks and UI. Keep backgrounds and props free of writing. No subtitles, captions, titles, generated logos or floating characters. Speech is audio only.';
+    const opening = kind === 'video' ? [direction, productLetteringOnly, thaiAudioMandate, noPriceRule, plusSizeBody] : [plusSizeBody, direction, metaTextOverlayMandate, noPriceRule];
     const exportReminder = multipart ? `FINAL DELIVERY: Attach the actual joined ${duration}-second MP4 as one file.` : '';
     await enterPrompt([multipart, ...opening, metaLocationDirection(prompt, kind), presenterDelivery, content, exportReminder].filter(Boolean).join('\n').trim());
     await report(`generating-${kind}`);

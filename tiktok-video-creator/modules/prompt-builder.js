@@ -2312,6 +2312,10 @@ export function resolveCameraMovementDirection(movement = "") {
 }
 
 export function buildVideoPrompt(productInfo, settings = {}) {
+  // Still-image overlay settings must not carry over to Meta videos.
+  if (settings.generationProvider === "meta-ai") {
+    settings = { ...settings, textEnabled: false, clipText: "", promotionText: "" };
+  }
   productInfo = normalizeGarmentIdentity(productInfo);
   const rawSourceName = stripStructuralVariantCounts(compactPromptText(sanitizePolicySensitiveText(getVisualProductName(productInfo)), 180));
   const sourceName = stripPriceText(rawSourceName) || rawSourceName;
@@ -2335,7 +2339,7 @@ export function buildVideoPrompt(productInfo, settings = {}) {
       ? `MANDATORY ON-SCREEN THAI TEXT OVERLAY (ต้องมีข้อความภาษาไทยบนคลิปชัดเจนตั้งแต่ต้นจนจบ ห้ามหาย): You MUST visibly display ONLY these exact Thai text overlays on top of the active video from 0s through every scene at ${overlayPosition}: ${JSON.stringify(requestedText)}. Style as ${overlayFontStyle} with crisp, accurate Thai spelling and tone marks in uncluttered space away from the product and face. Do NOT omit this text overlay and do NOT add extra words, prices, or dialogue subtitles.`
       : `MANDATORY ON-SCREEN THAI TEXT OVERLAY (ต้องมีข้อความภาษาไทยบนคลิปชัดเจนตั้งแต่ต้นจนจบ ห้ามหาย): You MUST visibly display ONE short, catchy Thai text overlay (2–5 Thai words highlighting this product's real appeal, never a price or baht amount) on top of the active video from 0s through every scene at ${overlayPosition}. Style as ${overlayFontStyle} with crisp, accurate Thai spelling and tone marks in uncluttered space away from the product and face. Keep the same wording throughout. Do NOT omit this text overlay and do NOT add dialogue subtitles.`;
   const textRule = !textEnabled
-    ? "ZERO added text, subtitles, prices, CTAs or watermarks."
+    ? "ZERO added text, subtitles, prices, CTAs or watermarks." + (settings.generationProvider === "meta-ai" ? " Keep only original lettering on the product itself." : "")
     : isPromoBanner && requestedText.length
       ? `MUST visibly display ONLY these exact red-black promo banner overlays on screen: ${JSON.stringify(requestedText)}. Never omit them and never add extra words, prices, or dialogue subtitles.`
       : requestedText.length
@@ -2442,10 +2446,10 @@ Keep original product lettering/language/layout; preserve unclear marks without 
   const spokenTypeRule = !isMusicOnlyMode(resolveAutoSettings(productInfo, settings).audioMode)
     ? `SPOKEN PRODUCT TYPE: Analyze this authoritative product title: ${JSON.stringify(spokenTitle)}. Prioritize the title over conflicting category. Thai type once; omit if unclear.`
     : "";
-  const exactThaiVoiceoverScript = !musicOnlyAudio
+  const exactThaiVoiceoverScript = !musicOnlyAudio && !isMeta
     ? `EXACT THAI VOICEOVER SCRIPT (ต้องพูดประโยคภาษาไทยนี้ชัดเจน ห้ามใส่แต่เพลง ห้ามเงียบ): "${buildDefaultThaiVoiceoverLine(productInfo, settings, autoForVideo)}"`
     : "";
-  const audioRules = `${NO_SPOKEN_GREETING_DIRECTION}${exactThaiVoiceoverScript ? `\n${exactThaiVoiceoverScript}` : ""}${productFocus ? `\n${productFocus}` : ""}
+  const audioRules = `${NO_SPOKEN_GREETING_DIRECTION}${isMeta && !musicOnlyAudio && productInfo.highlights ? `\nPRODUCT DETAILS (context only): ${compactPromptText(stripPriceText(sanitizePolicySensitiveText(String(productInfo.highlights))), 220)}` : ""}${exactThaiVoiceoverScript ? `\n${exactThaiVoiceoverScript}` : ""}${productFocus ? `\n${productFocus}` : ""}
 SPOKEN CONTENT: Never mention price, cost, currency, discounts, sales, or price comparisons, even when present in the title, reference image, metadata, or suggested hook; never guess or say Thai price phrases (ราคา, บาท, หลักสิบ/หลักร้อย, ราคาเบาๆ, ลดราคา, โปรโมชั่น) or read price tags from the image. Never mention warranty, guarantees, shipping, delivery, or dispatch; speak only about the product.
 ${isMeta ? META_THAI_VOICE_DIRECTION : THAI_VOICE_DIRECTION}${spokenTypeRule ? `\n${spokenTypeRule}` : ""}
 SPEECH TIMING: Plan one complete Thai thought, at most ${isMeta ? 18 : syllableBudget} spoken syllables total. Start by 0.5s; finish every sentence by ${isMeta ? 8 : speechEnd}s. Shorten details; never speed up, trail off, or start unfinished sentences. SINGLE AUDIO TAKE: Speak one sentence once across the whole clip. Scene cuts change visuals only; never restart narration, repeat words/phrases, echo, stutter, or repeat the hook or product type. After the sentence ends, stay silent. Final 1s: silent steady product view. Overrides scene narration; music-only clips remain without speech.${continuousSpeechRule}`;

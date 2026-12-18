@@ -732,7 +732,8 @@ test('Meta candid-activity mode shows real-life use without camera eye contact o
   }
 });
 
-test('Meta promo-banner lifts both promotionText and clipText to top priority and allows explicit banner overlay in no-price rule', async () => {
+test('Meta video ignores promo banner settings', async () => {
+  assert.equal(prepareMetaVideoPrompt('TEXT OVERLAY ENABLED: SALE\nKeep print'), 'Keep print');
   let submitted;
   const halt = new Error('captured prompt');
   const generate = load('generate', '\n  async function newChat', {
@@ -756,11 +757,11 @@ test('Meta promo-banner lifts both promotionText and clipText to top priority an
     }
   );
   await assert.rejects(generate('video', prompt, []), halt);
-  assert.match(submitted, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY[\s\S]*RED-BLACK PROMO BANNER GRAPHIC DESIGN[\s\S]*ลด 60%[\s\S]*ลุยแดดจัด เย็นสบายทั้งวัน/);
-  assert.match(submitted, /EXCEPTION FOR EXPLICIT USER BANNER OVERLAY ONLY[\s\S]*STILL NEVER speak any price, baht, or discount in audio/);
+  assert.match(submitted, /META VIDEO TEXT RULE/);
+  assert.doesNotMatch(submitted, /RED-BLACK PROMO BANNER|ลด 60%|ลุยแดดจัด|EXCEPTION FOR EXPLICIT USER BANNER/);
 });
 
-test('Meta lifts enabled Thai text overlays to the opening prompt across styles and omits them when disabled', async () => {
+test('Meta video retains only original product lettering across styles', async () => {
   for (const videoStyle of ['fashion-selfie', 'candid-activity', 'fashion-hanger-presenter', 'testimonial']) {
     for (const clipText of ['ผ้านุ่ม ใส่สบายมาก', '']) {
       let submittedEnabled;
@@ -786,14 +787,10 @@ test('Meta lifts enabled Thai text overlays to the opening prompt across styles 
       );
       await assert.rejects(generate('video', enabledPrompt, []), halt);
       await assert.rejects(generate('video', disabledPrompt, []), halt);
-      assert.match(submittedEnabled, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY/, `${videoStyle} clipText=${clipText}`);
-      if (clipText) {
-        assert.match(submittedEnabled, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY[\s\S]*ผ้านุ่ม ใส่สบายมาก/, `${videoStyle}`);
-      } else {
-        assert.match(submittedEnabled, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY[\s\S]*ONE short, catchy Thai text overlay/i, `${videoStyle}`);
+      for (const output of [submittedEnabled, submittedDisabled]) {
+        assert.match(output, /META VIDEO TEXT RULE[\s\S]*physically part of the original product design/);
+        assert.doesNotMatch(output, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY|MANDATORY ON-SCREEN THAI TEXT OVERLAY|TEXT OVERLAY ENABLED|ผ้านุ่ม ใส่สบายมาก|ไม่ควรแสดง/);
       }
-      assert.doesNotMatch(submittedEnabled, /no text,|or added text\.|do not add[^.\n]*or on-screen text/i, `${videoStyle} should not contradict enabled text`);
-      assert.doesNotMatch(submittedDisabled, /META ON-SCREEN THAI TEXT OVERLAY PRIORITY|MANDATORY ON-SCREEN THAI TEXT OVERLAY/, `${videoStyle} disabled`);
     }
   }
 });
@@ -823,7 +820,9 @@ test('Meta enforces mandatory Thai voiceover when voiceover is selected and musi
     );
     await assert.rejects(generate('video', voicePrompt, []), halt);
     await assert.rejects(generate('video', musicPrompt, []), halt);
-    assert.match(submittedVoiceover, /META MANDATORY THAI VOICEOVER LOCK[\s\S]*ห้ามใส่แต่เพลง ห้ามพูดภาษาอังกฤษ ห้ามเงียบ[\s\S]*"ตัวนี้[^"]+"/, `${videoStyle} voiceover`);
+    assert.match(submittedVoiceover, /META MANDATORY THAI VOICEOVER LOCK[\s\S]*ห้ามใส่แต่เพลง ห้ามพูดภาษาอังกฤษ ห้ามเงียบ[\s\S]*เลือกจุดเด่นหนึ่งอย่าง[\s\S]*สถานการณ์ใช้งานจริง/, `${videoStyle} voiceover`);
+    assert.match(submittedVoiceover, /เสื้อเชิ้ตลินินแขนยาว/);
+    assert.doesNotMatch(submittedVoiceover, /ดีไซน์สวย|ทรงสวย|EXACT THAI VOICEOVER SCRIPT/);
     assert.doesNotMatch(submittedVoiceover, /META AUDIO LOCK — INSTRUMENTAL MUSIC ONLY|if narration is needed/i, `${videoStyle} voiceover`);
     assert.match(submittedMusic, /META AUDIO LOCK — INSTRUMENTAL MUSIC ONLY/, `${videoStyle} music_only`);
     assert.doesNotMatch(submittedMusic, /META MANDATORY THAI VOICEOVER LOCK/, `${videoStyle} music_only`);
