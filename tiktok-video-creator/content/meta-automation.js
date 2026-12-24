@@ -303,7 +303,7 @@
     const scriptMatch = String(prompt || '').match(/^EXACT THAI VOICEOVER SCRIPT[^:]*:\s*"([^"]+)"/m);
     const spokenThaiLine = scriptMatch
       ? `the exact Thai line "${scriptMatch[1]}"`
-      : 'one original Thai review based on the listed product and reference photo. ระบุชนิดสินค้าเป็นภาษาไทยสั้น ๆ เลือกจุดเด่นหนึ่งอย่างที่เห็นชัดในภาพหรือระบุในข้อมูลสินค้า แล้วเล่าว่าช่วยอะไรในสถานการณ์ใช้งานจริง ให้ตรงกับภาพในคลิป ห้ามชมลอย ๆ ห้ามเดาสเปกหรือผลลัพธ์ ถ้าข้อมูลน้อยให้ชี้รายละเอียดที่เห็นชัดและบอกว่าควรสังเกตอะไร พูดจบในเจ็ดวินาที';
+      : 'one original Thai review based on the listed product and reference photo. เริ่มประโยคด้วยชนิดสินค้าเป็นภาษาไทยทันทีโดยไม่มีคำทักทาย เลือกจุดเด่นหนึ่งอย่างที่เห็นชัดในภาพหรือระบุในข้อมูลสินค้า แล้วเล่าว่าช่วยอะไรในสถานการณ์ใช้งานจริง ให้ตรงกับภาพในคลิป ห้ามชมลอย ๆ ห้ามเดาสเปกหรือผลลัพธ์ ถ้าข้อมูลน้อยให้ชี้รายละเอียดที่เห็นชัดและบอกว่าควรสังเกตอะไร พูดจบในเจ็ดวินาที';
     const thaiAudioMandate = kind !== 'video' || phoneFilmInstallation
       ? ''
       : isMusicOnly
@@ -356,7 +356,10 @@
       ? 'PLUS-SIZE CASTING (HIGHEST PRIORITY): If this shot calls for a model, cast a Thai adult with a soft, slightly fuller curvy figure (สาวอวบ = อวบน่ารัก ไม่ใช่คนอ้วน). For a female presenter, cast a beautiful Thai woman with naturally Thai facial features and soft, polished makeup. Keep her face original and respect any selected face-covering or crop. Give her softly fuller arms, waist, hips, and thighs, but never an obese, heavyset, or large body. The garment must fit this figure at its original scale. Do not make her skinny or put oversized clothing on a slim model. Preserve this build in every shot. The face, hair, and identity must be new. Follow the selected framing.'
       : '';
     const productLetteringOnly = 'META VIDEO TEXT RULE — EVERY FRAME: Preserve ONLY lettering physically part of the original product design, fixed to the same surface, size and position as it moves. Never invent missing letters or copy wording onto other surfaces. Remove all reference-image overlays from the first frame onward, including seller graphics, price stickers, banners, watermarks and UI. Keep backgrounds and props free of writing. No subtitles, captions, titles, generated logos or floating characters. Speech is audio only.';
-    const opening = kind === 'video' ? [direction, productLetteringOnly, thaiAudioMandate, noPriceRule, plusSizeBody] : [plusSizeBody, direction, metaTextOverlayMandate, noPriceRule];
+    const speechOpening = kind === 'video' && !isMusicOnly && !phoneFilmInstallation
+      ? 'คำแรกที่พูดต้องเป็นชนิดสินค้าภาษาไทย ตามด้วยจุดเด่นทันที ห้ามทักทาย ห้ามแนะนำตัว ห้ามเรียกผู้ชมก่อนเข้าเรื่อง ทุกฉากและทุกพาร์ต ห้ามโบกมือหรือยกมือไหว้เปิดคลิป'
+      : '';
+    const opening = kind === 'video' ? [direction, speechOpening, productLetteringOnly, thaiAudioMandate, noPriceRule, plusSizeBody] : [plusSizeBody, direction, metaTextOverlayMandate, noPriceRule];
     const exportReminder = multipart ? `FINAL DELIVERY: Attach the actual joined ${duration}-second MP4 as one file.` : '';
     await enterPrompt([multipart, ...opening, metaLocationDirection(prompt, kind), presenterDelivery, content, exportReminder].filter(Boolean).join('\n').trim());
     await report(`generating-${kind}`);

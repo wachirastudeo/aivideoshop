@@ -10,7 +10,8 @@ for (const style of VIDEO_STYLES) {
     );
     assert.equal(prompt.split("\n")[1], VIDEO_PRODUCT_MATCH_FIRST);
     assert.ok(prompt.split("\n")[2].startsWith("SPOKEN DIALOGUE RULE:"));
-    assert.ok(prompt.includes('Never say "สวัสดี"'));
+    assert.ok(prompt.includes("ห้ามทักทาย"));
+    assert.doesNotMatch(prompt, /สวัสดี|หวัดดี|สวัดดี|ดีจ้า/);
     assert.ok(prompt.includes("anywhere in dialogue or voiceover"));
     assert.ok(prompt.includes("Start directly with the product hook"));
   });

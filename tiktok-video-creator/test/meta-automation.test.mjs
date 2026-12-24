@@ -822,6 +822,9 @@ test('Meta enforces mandatory Thai voiceover when voiceover is selected and musi
     await assert.rejects(generate('video', musicPrompt, []), halt);
     assert.match(submittedVoiceover, /META MANDATORY THAI VOICEOVER LOCK[\s\S]*ห้ามใส่แต่เพลง ห้ามพูดภาษาอังกฤษ ห้ามเงียบ[\s\S]*เลือกจุดเด่นหนึ่งอย่าง[\s\S]*สถานการณ์ใช้งานจริง/, `${videoStyle} voiceover`);
     assert.match(submittedVoiceover, /เสื้อเชิ้ตลินินแขนยาว/);
+    assert.match(submittedVoiceover, /คำแรกที่พูดต้องเป็นชนิดสินค้าภาษาไทย.*ห้ามทักทาย/);
+    assert.doesNotMatch(submittedVoiceover, /สวัสดี|หวัดดี/);
+    assert.doesNotMatch(submittedMusic, /คำแรกที่พูดต้องเป็น/);
     assert.doesNotMatch(submittedVoiceover, /ดีไซน์สวย|ทรงสวย|EXACT THAI VOICEOVER SCRIPT/);
     assert.doesNotMatch(submittedVoiceover, /META AUDIO LOCK — INSTRUMENTAL MUSIC ONLY|if narration is needed/i, `${videoStyle} voiceover`);
     assert.match(submittedMusic, /META AUDIO LOCK — INSTRUMENTAL MUSIC ONLY/, `${videoStyle} music_only`);

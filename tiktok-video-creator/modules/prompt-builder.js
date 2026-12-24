@@ -2240,7 +2240,7 @@ function buildBoxedMotionVideoPrompt(productInfo, productName, locationStr, dura
   ].filter(Boolean).join("\n");
 }
 
-const NO_SPOKEN_GREETING_DIRECTION = 'SPOKEN DIALOGUE RULE: Never say "สวัสดี", "หวัดดี", "hello", or "hi" anywhere in dialogue or voiceover, including polite variants. Start directly with the product hook; no greeting or self-introduction.';
+const NO_SPOKEN_GREETING_DIRECTION = 'SPOKEN DIALOGUE RULE: Start directly with the product hook. ห้ามทักทาย ห้ามกล่าวต้อนรับ ห้ามแนะนำตัว ทุกฉากและทุกพาร์ต เริ่มพูดถึงสินค้าทันที No greetings or self-introductions anywhere in dialogue or voiceover.';
 
 export const THAI_VOICE_DIRECTION = "THAI VOICE: Native Thai speech with clear tones, full word endings and steady pace.";
 const META_THAI_VOICE_DIRECTION = "THAI VOICE (พูดภาษาไทยเท่านั้น ห้ามพูดภาษาอังกฤษ): All speech MUST be 100% fluent native Thai spoken in natural Thai language ONLY — never speak English or any foreign language. Write the line in Thai script first. Pronounce correct tones, vowels, final consonants and full word endings; pause naturally. Keep a steady conversational pace and voice clearly above music. No slurring or English-accented Thai.";
@@ -2456,8 +2456,9 @@ SPEECH TIMING: Plan one complete Thai thought, at most ${isMeta ? 18 : syllableB
   // Video models weight the opening lines most, so product identity leads the prompt.
   const leadRules = [VIDEO_PRODUCT_MATCH_FIRST, videoTextOverlayLead, audioRules, distinctFaceLock, customInstructionsDirection].filter(Boolean).join("\n");
   const firstLineEnd = prompt.indexOf("\n");
-  if (firstLineEnd < 0) return `${prompt}\n${leadRules}`;
-  return `${prompt.slice(0, firstLineEnd)}\n${leadRules}${prompt.slice(firstLineEnd)}`;
+  const result = firstLineEnd < 0 ? `${prompt}\n${leadRules}` : `${prompt.slice(0, firstLineEnd)}\n${leadRules}${prompt.slice(firstLineEnd)}`;
+  // Hooks, AI highlights and saved directions can each contain a spoken introduction.
+  return result.replace(/(?:สวัสดี|หวัดดี|สวัดดี|ดีจ้า)(?:[ \t]*(?:นะครับ|นะคะ|ครับ|ค่ะ|คะ|จ้า|ค่า|ค้าบ))?|\b(?:hello|hi)\b(?!-)/gi, "");
 }
 
 function buildVideoPromptForStyle(productInfo, settings = {}) {
