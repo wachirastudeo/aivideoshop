@@ -2,6 +2,11 @@ import { buildCaption, normalizeHashtags } from "../modules/prompt-builder.js";
 import { generatePostCopy } from "../modules/image-analyzer.js";
 import { getFreshScheduleDateTime } from "../modules/schedule-time.js";
 import { normalizePostDelay, postDelayMs, waitForPostDelay } from "../modules/post-delay.js";
+import {
+  DEFAULT_FACEBOOK_POST_SETTINGS,
+  FACEBOOK_REELS_CREATE_URL,
+  normalizeFacebookPostSettings
+} from "../modules/facebook-post.js";
 
 const DEFAULT_POST_SETTINGS = {
   captionTemplate: "{product_name}",
@@ -22,7 +27,8 @@ const DEFAULT_POST_SETTINGS = {
   postRandomCaptionHook: true,
   postCustomProductName: "",
   shopeeCsvFolder: "shopee_exports",
-  shopeeCsvFilename: "shopee_products.csv"
+  shopeeCsvFilename: "shopee_products.csv",
+  ...DEFAULT_FACEBOOK_POST_SETTINGS
 };
 
 let helpers = {};
@@ -48,6 +54,7 @@ async function loadPostSettings() {
 function bindEvents() {
   document.querySelector("#post-save-settings")?.addEventListener("click", savePostSettings);
   document.querySelector("#post-open-upload")?.addEventListener("click", openTikTokUpload);
+  document.querySelector("#post-open-facebook-reels")?.addEventListener("click", openFacebookReelsCreate);
   document.querySelector("#post-test-file")?.addEventListener("change", onTestFileChange);
   document.querySelector("#post-test-run")?.addEventListener("click", runTestUpload);
   document.querySelector("#post-test-stop")?.addEventListener("click", stopManualUpload);
@@ -69,7 +76,7 @@ function bindEvents() {
   });
 
   document.querySelectorAll(
-    "#post-caption-template, #post-hashtags, #post-auto-product-link, #post-no-link, #post-random-caption-hook, #post-custom-product-name, #post-privacy, #post-schedule-time, #post-schedule-interval, #post-delay-min-manual, #post-delay-max-manual, #post-location, #post-allow-comment, #post-allow-reuse, #post-shopee-csv-folder, #post-shopee-csv-filename"
+    "#post-caption-template, #post-hashtags, #post-auto-product-link, #post-no-link, #post-random-caption-hook, #post-custom-product-name, #post-privacy, #post-schedule-time, #post-schedule-interval, #post-delay-min-manual, #post-delay-max-manual, #post-location, #post-allow-comment, #post-allow-reuse, #post-shopee-csv-folder, #post-shopee-csv-filename, #post-facebook-link-placement, #post-facebook-comment-template, #post-facebook-hashtags"
   ).forEach((input) => {
     input.addEventListener("input", scheduleAutoSave);
     input.addEventListener("change", scheduleAutoSave);
@@ -82,6 +89,11 @@ function bindEvents() {
 async function openTikTokUpload() {
   await chrome.tabs.create({ url: "https://www.tiktok.com/tiktokstudio/upload", active: true });
   helpers.showStatus?.("เปิดหน้า TikTok Studio Upload แล้ว", "success");
+}
+
+async function openFacebookReelsCreate() {
+  await chrome.tabs.create({ url: FACEBOOK_REELS_CREATE_URL, active: true });
+  helpers.showStatus?.("เปิดหน้า Facebook Reels Create แล้ว", "success");
 }
 
 function onTestFileChange(event) {
@@ -351,6 +363,9 @@ function fillForm(value) {
   setChecked("post-allow-reuse", post.allowReuse);
   setValue("post-shopee-csv-folder", post.shopeeCsvFolder || "shopee_exports");
   setValue("post-shopee-csv-filename", post.shopeeCsvFilename || "shopee_products.csv");
+  setValue("post-facebook-link-placement", post.facebookLinkPlacement);
+  setValue("post-facebook-comment-template", post.facebookCommentTemplate);
+  setValue("post-facebook-hashtags", (post.facebookHashtags || []).join(", "));
   syncScheduleState();
   syncPublishModeState();
   isHydrating = false;
@@ -391,7 +406,12 @@ function readForm(existingPostDefaults = {}) {
     postRandomCaptionHook: hasField("post-random-caption-hook") ? getChecked("post-random-caption-hook") : existing.postRandomCaptionHook,
     postCustomProductName: hasField("post-custom-product-name") ? getValue("post-custom-product-name").trim() : existing.postCustomProductName,
     shopeeCsvFolder: hasField("post-shopee-csv-folder") ? getValue("post-shopee-csv-folder") : existing.shopeeCsvFolder,
-    shopeeCsvFilename: hasField("post-shopee-csv-filename") ? getValue("post-shopee-csv-filename") : existing.shopeeCsvFilename
+    shopeeCsvFilename: hasField("post-shopee-csv-filename") ? getValue("post-shopee-csv-filename") : existing.shopeeCsvFilename,
+    facebookLinkPlacement: hasField("post-facebook-link-placement") ? getValue("post-facebook-link-placement") : existing.facebookLinkPlacement,
+    facebookCommentTemplate: hasField("post-facebook-comment-template") ? getValue("post-facebook-comment-template") : existing.facebookCommentTemplate,
+    facebookHashtags: hasField("post-facebook-hashtags")
+      ? getValue("post-facebook-hashtags").split(",").map((tag) => tag.trim()).filter(Boolean)
+      : existing.facebookHashtags
   });
 }
 
@@ -406,8 +426,10 @@ function normalizePostSettings(value = {}) {
     : String(post.hashtags || "").split(",");
 
   const defaultMode = normalizePostingAction(post.defaultMode || post.afterCreateAction);
+  const fbSettings = normalizeFacebookPostSettings(post);
   return {
     ...post,
+    ...fbSettings,
     captionTemplate: post.captionTemplate || DEFAULT_POST_SETTINGS.captionTemplate,
     hashtags: normalizeHashtags(hashtags, 4),
     afterCreateAction: defaultMode,
@@ -429,13 +451,13 @@ function normalizePostSettings(value = {}) {
 
 function normalizePostingAction(value) {
   if (value === "now") return "post";
-  return ["download", "draft", "post", "schedule"].includes(value) ? value : "post";
+  return ["download", "facebook_post", "facebook_schedule", "draft", "post", "schedule"].includes(value) ? value : "post";
 }
 
 function resolveMainPostSettings(postDefaults = {}, mainSettings = {}) {
   const normalizedDefaults = normalizePostSettings(postDefaults);
   const hasMainNoLink = typeof mainSettings?.postNoLink === "boolean";
-  const mainAction = mainSettings && ["download", "draft", "post", "schedule"].includes(mainSettings.postAction)
+  const mainAction = mainSettings && ["download", "facebook_post", "facebook_schedule", "draft", "post", "schedule"].includes(mainSettings.postAction)
     ? mainSettings.postAction
     : normalizedDefaults.defaultMode;
   return normalizePostSettings({
@@ -461,10 +483,11 @@ function syncPostModeFields(sourceId) {
 }
 
 function syncScheduleState() {
-  const isSchedule = getValue("post-default-mode") === "schedule";
+  const mode = getValue("post-default-mode");
+  const isSchedule = mode === "schedule" || mode === "facebook_schedule";
   const scheduleInput = document.querySelector("#post-schedule-time");
   if (scheduleInput) scheduleInput.disabled = !isSchedule;
-  const delayEnabled = getValue("post-default-mode") === "post";
+  const delayEnabled = ["post", "facebook_post"].includes(mode);
   const delayContainer = document.querySelector("#post-delay-container-manual");
   const delayHint = document.querySelector("#post-delay-hint");
   if (delayContainer) delayContainer.style.display = delayEnabled ? "grid" : "none";

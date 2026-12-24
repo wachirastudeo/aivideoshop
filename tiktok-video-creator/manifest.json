@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TikTok Video Creator",
   "description": "สร้าง prompt วิดีโอสินค้า TikTok, เปิด Google Flow, และจัดการผลลัพธ์จาก side panel",
-  "version": "1.0",
+  "version": "1.5",
   "permissions": [
     "storage",
     "sidePanel",
@@ -36,6 +36,8 @@
     "https://generativelanguage.googleapis.com/*",
     "https://api.openai.com/*",
     "https://www.meta.ai/*",
+    "https://www.facebook.com/*",
+    "https://m.facebook.com/*",
     "https://cdn.fbsbx.com/*",
     "https://*.fbcdn.net/*"
   ],
@@ -82,6 +84,17 @@
         "https://www.meta.ai/*"
       ],
       "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "js": [
+        "content/facebook-reels-automation.js"
+      ],
+      "matches": [
+        "https://www.facebook.com/*"
+      ],
+      "run_at": "document_idle",
+      "world": "ISOLATED",
       "all_frames": false
     }
   ],

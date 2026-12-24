@@ -1,5 +1,6 @@
 import { appendTikTokCaptionSignature, buildCaption, buildPostHashtags, normalizeHashtags, resolveProductUrl } from "./prompt-builder.js";
 import { generatePostCopy } from "./image-analyzer.js";
+import { ensureFacebookOffer, buildFacebookPostPayload } from "./facebook-post.js";
 
 /**
  * @description ดาวน์โหลดวิดีโอผ่าน background service worker
@@ -65,6 +66,139 @@ export async function publishVideo(videoUrl, productInfo) {
 
 export async function scheduleVideo(videoUrl, productInfo, minutesOffset = 0) {
   return sendVideoToTikTokStudio(videoUrl, productInfo, "schedule", minutesOffset);
+}
+
+export async function publishVideoToFacebook(videoUrl, productInfo, { scheduleTime = "" } = {}) {
+  const { settings = {} } = await chrome.storage.sync.get("settings");
+  const postDefaults = settings.postDefaults || {};
+
+  // ไม่ให้ตัวเลือก "ไม่ปักตะกร้าสินค้า" ของ TikTok มาตัดลิงก์ Shopee ของ Facebook Reels
+  await ensureFacebookOffer(productInfo);
+  const fbPayload = await buildFacebookPostPayload(
+    productInfo,
+    postDefaults,
+    { generatePostCopy, scheduleTime }
+  );
+
+  const jobId = crypto.randomUUID();
+  const storageKey = `facebookJob:${jobId}`;
+  await chrome.storage.local.remove(storageKey);
+
+  const donePromise = waitForFacebookDone(jobId, 420000);
+
+  const response = await chrome.runtime.sendMessage({
+    type: "FACEBOOK_SEND_REEL",
+    payload: {
+      jobId,
+      videoUrl,
+      filename: buildShopeeVideoFilename(productInfo),
+      caption: fbPayload.caption,
+      hashtags: fbPayload.hashtags,
+      productUrl: fbPayload.productUrl,
+      productName: fbPayload.productLinkTitle || String(productInfo.originalName || productInfo.name || "").trim().slice(0, 60),
+      linkPlacement: fbPayload.linkPlacement,
+      firstComment: fbPayload.firstComment,
+      scheduleTime: fbPayload.scheduleTime || ""
+    }
+  });
+
+  if (!response?.ok) {
+    donePromise.cancel?.();
+    await chrome.storage.local.remove(storageKey);
+    throw new Error(response?.error || "ส่งไป Facebook Reels ไม่สำเร็จ");
+  }
+
+  const done = await donePromise;
+  await chrome.storage.local.remove(storageKey);
+  if (!done?.success) {
+    throw new Error(done?.error || "อัปโหลด/โพสต์ Facebook Reels ไม่สำเร็จ");
+  }
+  return { ok: true, ...done };
+}
+
+export async function scheduleVideoToFacebook(videoUrl, productInfo, minutesOffset = 0) {
+  const { settings = {} } = await chrome.storage.sync.get("settings");
+  const { creatorState = {} } = await chrome.storage.local.get("creatorState");
+  const localSettings = creatorState.settings || {};
+  const postDefaults = settings.postDefaults || {};
+  let scheduleTime = localSettings.postScheduleTime || postDefaults.scheduleTime || "";
+
+  if (!scheduleTime) {
+    throw new Error("กรุณาเลือกวันและเวลาสำหรับการตั้งเวลาโพสต์ Facebook Reels");
+  }
+
+  const requestedDate = parseFlexibleDate(scheduleTime);
+  if (!requestedDate || Number.isNaN(requestedDate.getTime())) {
+    throw new Error(`เวลาตั้งโพสต์ไม่ถูกต้อง: ${scheduleTime}`);
+  }
+  if (requestedDate.getTime() <= Date.now()) {
+    throw new Error("เวลาตั้งโพสต์ Facebook Reels ต้องเป็นเวลาในอนาคต");
+  }
+
+  const dt = new Date(requestedDate.getTime());
+  if (minutesOffset > 0) {
+    dt.setMinutes(dt.getMinutes() + minutesOffset);
+  }
+  // Facebook Reels ต้องตั้งเวลาล่วงหน้าอย่างน้อย ~20 นาที และใช้ช่วงละ 5 นาที
+  const minAllowed = Date.now() + 20 * 60 * 1000;
+  if (dt.getTime() < minAllowed) {
+    dt.setTime(minAllowed);
+  }
+  const roundedMin = Math.ceil(dt.getMinutes() / 5) * 5;
+  dt.setMinutes(roundedMin, 0, 0);
+
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  const hh = String(dt.getHours()).padStart(2, "0");
+  const mm = String(dt.getMinutes()).padStart(2, "0");
+  scheduleTime = `${y}-${m}-${d}T${hh}:${mm}`;
+
+  return publishVideoToFacebook(videoUrl, productInfo, { scheduleTime });
+}
+
+function waitForFacebookDone(jobId, timeoutMs = 420000) {
+  let timer = null;
+  let handler = null;
+  let storageHandler = null;
+  const storageKey = `facebookJob:${jobId}`;
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    if (handler) chrome.runtime.onMessage.removeListener(handler);
+    if (storageHandler) chrome.storage.onChanged.removeListener(storageHandler);
+  };
+  const promise = new Promise((resolve) => {
+    handler = (msg) => {
+      if (msg?.type === "FACEBOOK_DONE" && msg.payload?.jobId === jobId) {
+        cleanup();
+        resolve(msg.payload || { success: false, error: "ไม่ทราบผลโพสต์ Facebook Reels" });
+      }
+    };
+    chrome.runtime.onMessage.addListener(handler);
+
+    storageHandler = (changes, areaName) => {
+      if (areaName !== "local") return;
+      const payload = changes[storageKey]?.newValue;
+      if (!payload || payload.jobId !== jobId) return;
+      cleanup();
+      resolve(payload);
+    };
+    chrome.storage.onChanged.addListener(storageHandler);
+
+    timer = setTimeout(() => {
+      cleanup();
+      resolve({ success: false, error: "หมดเวลารอผลโพสต์ Facebook Reels (7 นาที)" });
+    }, timeoutMs);
+
+    chrome.storage.local.get(storageKey).then((stored) => {
+      const payload = stored[storageKey];
+      if (!payload || payload.jobId !== jobId) return;
+      cleanup();
+      resolve(payload);
+    });
+  });
+  promise.cancel = cleanup;
+  return promise;
 }
 
 function parseFlexibleDate(str) {

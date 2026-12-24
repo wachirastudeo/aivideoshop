@@ -139,7 +139,31 @@ export function extractShopeeLinks(rawText) {
 /**
  * Parse CSV text into an array of raw row records while preserving quoted newlines/commas.
  */
-function parseCsvRecords(csvText) {
+export function applyShopeeOfferCsv(products, texts) {
+  const offers = new Map();
+  for (const text of texts || []) {
+    const [header, ...rows] = parseCsvRecords(text);
+    if (!header) continue;
+    const index = names => header.findIndex(h => names.includes(h.trim().toLowerCase()));
+    const id = index(["รหัสสินค้า", "product_id", "item id"]);
+    const link = index(["ลิงก์สินค้า", "product_links", "product link"]);
+    const offer = index(["ลิงก์ข้อเสนอ", "affiliate_link", "offer link"]);
+    if (offer < 0) continue;
+    for (const row of rows) {
+      const ids = extractShopeeIds(parseShopeeUrl(row[link]));
+      const key = row[id]?.trim() || ids.productId;
+      const url = parseShopeeUrl(row[offer]);
+      if (!key || (ids.productId && key !== ids.productId) || !url || !SHOPEE_SHORT_HOSTS.has(url.hostname) || url.pathname === "/") continue;
+      offers.set(key, { offerUrl: url.href, canonicalUrl: ids.canonicalUrl });
+    }
+  }
+  return products.map(product => {
+    const match = offers.get(String(product.productId));
+    return match ? { ...product, ...match, productUrl: match.canonicalUrl || product.productUrl } : product;
+  });
+}
+
+export function parseCsvRecords(csvText) {
   const clean = String(csvText || "").replace(/^\uFEFF/, "");
   const records = [];
   let row = [];

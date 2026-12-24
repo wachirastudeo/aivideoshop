@@ -61,6 +61,8 @@
           <span class="field__label">หลังสร้างวิดีโอเสร็จ</span>
           <select id="post-after-create-action" class="select select--accent">
             <option value="download">ดาวน์โหลดอย่างเดียว</option>
+            <option value="facebook_post">โพสต์ Facebook Reels (แปะลิงก์ Shopee)</option>
+            <option value="facebook_schedule">ตั้งเวลาโพสต์ Facebook Reels (แปะลิงก์ Shopee)</option>
             <option value="draft">ส่งเป็นร่าง TikTok</option>
             <option value="post">โพสต์ TikTok ทันที</option>
             <option value="schedule">ตั้งเวลาโพสต์ TikTok</option>
@@ -71,6 +73,8 @@
             <span class="field__label">โหมดโพสต์ (ตรงกับโหมดหลัก)</span>
             <select id="post-default-mode" class="select select--accent">
               <option value="download">ดาวน์โหลดอย่างเดียว</option>
+              <option value="facebook_post">โพสต์ Facebook Reels</option>
+              <option value="facebook_schedule">ตั้งเวลาโพสต์ Facebook Reels</option>
               <option value="draft">บันทึกร่าง</option>
               <option value="post">โพสต์ทันที</option>
               <option value="schedule">ตั้งเวลาโพสต์</option>
@@ -125,6 +129,35 @@
           <span class="field__label">ชื่อลิงก์สินค้าปักตะกร้าแบบกำหนดเอง</span>
           <input id="post-custom-product-name" class="input" type="text" placeholder="เว้นว่างไว้เพื่อใช้ชื่อสินค้าตามปกติ">
         </label>
+      </div>
+    </section>
+
+    <section class="flow-panel" aria-labelledby="post-facebook-title" data-collapsible data-collapse-key="post.facebook">
+      <div class="flow-panel__header">
+        <div>
+          <p class="eyebrow">Facebook Reels (Shopee)</p>
+          <h3 id="post-facebook-title">ตั้งค่าโพสต์ Facebook Reels + แปะลิงก์</h3>
+        </div>
+      </div>
+      <div class="settings-stack">
+        <label class="field" for="post-facebook-link-placement">
+          <span class="field__label">ตำแหน่งแปะลิงก์ Shopee Affiliate</span>
+          <select id="post-facebook-link-placement" class="select select--accent">
+            <option value="both">แปะทั้งในแคปชั่น Reels และคอมเมนต์แรก (แนะนำ)</option>
+            <option value="caption">แปะในแคปชั่น Reels อย่างเดียว</option>
+            <option value="comment">แปะในคอมเมนต์แรกอย่างเดียว</option>
+          </select>
+        </label>
+        <label class="field" for="post-facebook-comment-template">
+          <span class="field__label">รูปแบบข้อความคอมเมนต์แรก</span>
+          <textarea id="post-facebook-comment-template" class="textarea" rows="2" placeholder="พิกัดสินค้า 👇&#10;{product_url}"></textarea>
+          <span class="field__hint">ใช้ {product_url} แทนลิงก์ Shopee และ {product_name} แทนชื่อสินค้า</span>
+        </label>
+        <label class="field" for="post-facebook-hashtags">
+          <span class="field__label">Hashtags เริ่มต้นสำหรับ Facebook (คั่นด้วย ,)</span>
+          <input id="post-facebook-hashtags" class="input" type="text" placeholder="#Shopee, #ของดีบอกต่อ, #รีวิวสินค้า">
+        </label>
+        <button class="button button--ghost button--full" id="post-open-facebook-reels" type="button">เปิดหน้า Facebook Reels Create</button>
       </div>
     </section>
 

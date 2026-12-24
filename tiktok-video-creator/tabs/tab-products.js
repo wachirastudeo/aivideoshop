@@ -1,6 +1,7 @@
 
 import { formatPrice, resolveProductUrl } from "../modules/prompt-builder.js";
-import { extractShopeeLinks } from "../modules/shopee-links.js";
+import { ensureFacebookOffer, restoreFacebookOffers } from "../modules/facebook-post.js";
+import { extractShopeeLinks, parseCsvRecords, parseShopeeUrl, extractShopeeIds } from "../modules/shopee-links.js";
 
 let tiktokProducts = [];
 let shopeeProducts = [];
@@ -393,6 +394,7 @@ async function importShopeeLink(form) {
         flowImageUrl: images[0] || aff?.displayImageUrl || "",
         imageUrls: images,
         productUrl: item.canonicalUrl || item.productUrl || aff?.productUrl || "",
+        offerUrl: item.offerUrl || aff?.offerUrl || "",
         commission: item.commission || aff?.commission || "",
         commissionRate: aff?.commissionRate || item.commissionRate || "",
         salesCount: aff?.salesCount || item.salesCount || "",
@@ -401,6 +403,8 @@ async function importShopeeLink(form) {
       };
     }).filter((p) => p.productId || p.name);
 
+    await collectAffiliateLinks(builtProducts, () => cancelled);
+    if (cancelled) return;
     const newIds = new Set(builtProducts.map((p) => p.productId).filter(Boolean));
     const mergedList = [
       ...builtProducts.map((product) => {
@@ -520,6 +524,7 @@ async function importShopeeCsv(file) {
         displayImageUrl: images[0] || "",
         imageUrls: images,                 // หลายรูป → image picker ใช้งานได้
         productUrl: row.productUrl || row.offerUrl,
+        offerUrl: row.offerUrl || "",
         shopName: row.shopName,
         commission: row.commission,
         commissionRate: "",
@@ -531,6 +536,7 @@ async function importShopeeCsv(file) {
     await chrome.runtime.sendMessage({ type: "SHOPEE_CLOSE_SCRAPE_TAB" });
 
     // แสดงเป็นรายการ (เหมือน TikTok) — เลือกรูป/เลือกสินค้า แล้วกดสร้างวิดีโอเอง
+    await collectAffiliateLinks(built);
     replaceShopeeProducts(built);
     const blockNote = blocked ? ` (${blocked} ชิ้นโดน Shopee กัน captcha ดึงรูปไม่ได้)` : "";
     setProg(`ทำรายการ ${built.length} ชิ้นแล้ว — เลือกรูป/สินค้าแล้วกดสร้างวิดีโอ${blockNote}`, "success");
@@ -549,43 +555,25 @@ async function importShopeeCsv(file) {
  * คอลัมน์: รหัสสินค้า,ชื่อสินค้า,ราคา,ขาย,ชื่อร้านค้า,อัตราค่าคอมมิชชัน,คอมมิชชัน,ลิงก์สินค้า,ลิงก์ข้อเสนอ
  */
 function parseShopeeCsv(text) {
-  const clean = text.replace(/^﻿/, "");
-  const lines = clean.split(/\r?\n/).filter((l) => l.trim());
-  if (lines.length < 2) return [];
-
-  const splitRow = (line) => {
-    const cells = [];
-    let cur = "", inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const c = line[i];
-      if (c === '"') {
-        if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
-        else inQuotes = !inQuotes;
-      } else if (c === "," && !inQuotes) { cells.push(cur); cur = ""; }
-      else cur += c;
-    }
-    cells.push(cur);
-    return cells;
-  };
-
-  const header = splitRow(lines[0]).map((h) => h.trim());
+  const [fields, ...lines] = parseCsvRecords(text);
+  if (!fields) return [];
+  const header = fields.map(h => h.trim());
   const idx = (name) => header.findIndex((h) => h.includes(name));
   const col = {
     id: idx("รหัสสินค้า"),
-    name: idx("ชื่อสินค้า"),
+    name: idx("ชื่อสินค้า") >= 0 ? idx("ชื่อสินค้า") : idx("caption"),
     price: idx("ราคา"),
     shop: idx("ชื่อร้าน"),
     comm: idx("คอมมิชชัน"),
-    link: idx("ลิงก์สินค้า"),
-    offer: idx("ลิงก์ข้อเสนอ"),
+    link: idx("ลิงก์สินค้า") >= 0 ? idx("ลิงก์สินค้า") : idx("product_links"),
+    offer: idx("ลิงก์ข้อเสนอ") >= 0 ? idx("ลิงก์ข้อเสนอ") : idx("affiliate_link"),
     sales: idx("ขาย")
   };
 
-  return lines.slice(1).map((line) => {
-    const c = splitRow(line);
+  return lines.map((c) => {
     const get = (i) => (i >= 0 ? (c[i] || "").trim() : "");
     return {
-      productId: get(col.id),
+      productId: get(col.id) || extractShopeeIds(parseShopeeUrl(get(col.link))).productId,
       name: get(col.name),
       price: get(col.price).replace(/[^\d.]/g, ""),
       shopName: get(col.shop),
@@ -683,6 +671,7 @@ async function runShopeePull() {
 
     await chrome.runtime.sendMessage({ type: "SHOPEE_CLOSE_SCRAPE_TAB" });
 
+    await collectAffiliateLinks(built);
     replaceShopeeProducts(built);
 
     const blockNote = blocked ? ` (${blocked} ชิ้นโดน captcha ดึงรูปไม่ได้)` : "";
@@ -694,6 +683,20 @@ async function runShopeePull() {
   } finally {
     if (pullBtn) pullBtn.disabled = false;
     hideLoadingOverlay();
+  }
+}
+
+async function collectAffiliateLinks(items, cancelled = () => false) {
+  await restoreFacebookOffers(items, chrome.storage.local);
+  for (const product of items) {
+    if (cancelled()) return;
+    if (/^https:\/\/s\.shopee\.co\.th\/[\w-]+$/i.test(product.offerUrl) || !product.productId) continue;
+    try {
+      await ensureFacebookOffer(product);
+    } catch (error) {
+      helpers.logActivity?.("Shopee " + product.productId + ": " + error.message, "warn");
+      if (error.message.includes("ล็อกอิน")) break;
+    }
   }
 }
 

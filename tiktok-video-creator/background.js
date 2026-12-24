@@ -8,6 +8,7 @@ import {
   parseShopeeUrl,
   extractShopeeIds,
   shopeeProductId,
+  applyShopeeOfferCsv,
   mergeShopeeCsvTexts
 } from "./modules/shopee-links.js";
 const lastWindowFocusTime = {};
@@ -119,6 +120,9 @@ async function routeMessage(message, sender) {
     case "SHOPEE_CSV_CAPTURE_STOP":  return stopShopeeCsvCapture(sender?.tab?.id);
     case "SHOPEE_CLICK_POINT":       return clickPointWithDebugger(message.payload, sender, { detachAfter: true });
     case "SHOPEE_FETCH_IMAGES":      return readShopeeProductPage(message.payload);
+    case "SHOPEE_CUSTOM_LINK":
+      if (sender.url !== chrome.runtime.getURL("sidepanel.html")) throw new Error("เปิดจากแผงสินค้าเท่านั้น");
+      return createShopeeCustomLink(message.payload?.url);
     case "SHOPEE_IMPORT_PRODUCT":    return readShopeeProductPage(message.payload, true);
     case "SHOPEE_CLOSE_SCRAPE_TAB":  return closeShopeeScrapeTab();
     case "OPEN_META_AI":             return openMetaAI(message.payload);
@@ -161,6 +165,14 @@ async function routeMessage(message, sender) {
     case "TIKTOK_SEND_DRAFT":        return sendTikTokDraft(message.payload);
     case "TIKTOK_STUDIO_LOG":        console.log("TikTok Studio:", message.message); return { ok: true };
     case "TIKTOK_DONE":              return handleTikTokDone(message.payload);
+    case "FACEBOOK_STOP":            return stopFacebookReelsPipeline();
+    case "FACEBOOK_SEND_REEL":       return sendFacebookReel(message.payload);
+    case "FACEBOOK_REEL_PUBLISHED":  return handleFacebookReelPublished(message.payload, sender);
+    case "FACEBOOK_INSERT_TEXT":     return insertTextWithDebugger(message.payload, sender);
+    case "FACEBOOK_CLICK_POINT":     return clickPointWithDebugger(message.payload, sender, { detachAfter: false });
+    case "FACEBOOK_PRESS_ENTER":     return pressEnterWithDebugger(sender);
+    case "FACEBOOK_REELS_LOG":       console.log("Facebook Reels:", message.message); return { ok: true };
+    case "FACEBOOK_DONE":            return handleFacebookDone(message.payload);
     case "PIPELINE_LOG":             console.log("Pipeline:", message.payload); return { ok: true };
     case "CLEAR_SITE_DATA":          return clearGoogleFlowSiteData(message.payload || {});
     default: throw new Error("ไม่รู้จักคำสั่งที่ส่งมา");
@@ -227,6 +239,7 @@ async function clearGoogleFlowSiteData({ reload = true } = {}) {
 const attachedDebuggerTabs = new Set();
 let flowStopVersion = 0;
 let tiktokStopVersion = 0;
+let facebookStopVersion = 0;
 
 async function ensureDebuggerAttached(tabId) {
   try {
@@ -1185,6 +1198,21 @@ async function stopTikTokStudioPipeline() {
   return { ok: true, stoppedTabs: tabs.length };
 }
 
+async function stopFacebookReelsPipeline() {
+  facebookStopVersion += 1;
+  await chrome.storage.local.set({ facebookStopRequested: true });
+  const stored = await chrome.storage.local.get("activeFacebookTabId");
+  if (stored.activeFacebookTabId) {
+    await detachDebuggerTab(stored.activeFacebookTabId);
+  }
+  await chrome.storage.local.remove("activeFacebookTabId");
+  const tabs = await chrome.tabs.query({ url: "https://www.facebook.com/*" });
+  await Promise.allSettled(
+    tabs.map((tab) => chrome.tabs.sendMessage(tab.id, { type: "FACEBOOK_STOP" }))
+  );
+  return { ok: true, stoppedTabs: tabs.length };
+}
+
 async function queryFlowTabs() {
   const allFlowTabs = [
     ...(await chrome.tabs.query({ url: "https://flow.google.com/*" }))
@@ -1736,10 +1764,19 @@ async function pullShopeeProducts({ keyword, count, mode, minCommission, minSale
   // โหมด export: ปุ่ม "เอา ลิงก์" ไม่ยอม generate/download จาก synthetic click
   // ต้องเป็น trusted click ผ่าน chrome.debugger (เหมือนปุ่ม Generate ของ Flow)
   try {
+    if (mode === "both") await startShopeeCsvCapture(tab.id, true);
     const result = await chrome.tabs.sendMessage(tab.id, { type: "SHOPEE_RUN", keyword, count: want, mode, minCommission: minComm, minSales: minS, sortBy });
     if (!result?.ok) throw new Error(result?.error || "ดึงสินค้า Shopee ไม่สำเร็จ");
-    return { ticked: result.ticked, capped: result.capped, products: result.products || [] };
+    let csvText = "";
+    if (mode === "both") {
+      for (let attempt = 0; attempt < 12 && !csvText; attempt++) {
+        csvText = (await popShopeeCsvCapture(tab.id)).csvText;
+        if (!csvText) await sleep(300);
+      }
+    }
+    return { ticked: result.ticked, capped: result.capped, products: applyShopeeOfferCsv(result.products || [], [csvText]) };
   } finally {
+    if (mode === "both") await stopShopeeCsvCapture(tab.id).catch(() => {});
     await detachDebuggerTab(tab.id);
   }
 }
@@ -1882,7 +1919,7 @@ async function finishShopeeLinkJob({ jobId, result } = {}, sender) {
     const finalResult = {
       ok: true,
       ticked: result.ticked || 0,
-      products: result.products || [],
+      products: applyShopeeOfferCsv(result.products || [], result.capturedCsvs),
       notFound: result.notFound || [],
       csvMode: result.csvMode || "none",
       csvDownloaded,
@@ -1902,12 +1939,13 @@ async function finishShopeeLinkJob({ jobId, result } = {}, sender) {
   }
 }
 
-async function startShopeeCsvCapture(tabId) {
+async function startShopeeCsvCapture(tabId, keepDownload = false) {
   if (!tabId) return { started: false };
   await chrome.scripting.executeScript({
     target: { tabId },
     world: "MAIN",
-    func: () => {
+    args: [keepDownload],
+    func: (passThrough) => {
       if (window.__shopeeCsvCapture?.active) {
         window.__shopeeCsvCapture.queue.length = 0;
         return;
@@ -1976,13 +2014,13 @@ async function startShopeeCsvCapture(tabId) {
       };
 
       HTMLAnchorElement.prototype.click = function () {
-        if (tryCaptureAnchor(this)) return;
+        if (!passThrough && tryCaptureAnchor(this)) return;
         return state.origAnchorClick.call(this);
       };
 
       state.clickListener = (event) => {
         const anchor = event.target?.closest?.("a[download]");
-        if (anchor && tryCaptureAnchor(anchor)) {
+        if (anchor && tryCaptureAnchor(anchor) && !passThrough) {
           event.preventDefault();
           event.stopImmediatePropagation();
         }
@@ -2070,6 +2108,44 @@ function waitForShopeeReady(tabId, timeoutMs = 10000, { requireLinksSupport = fa
       }
     }, 500);
   });
+}
+
+async function createShopeeCustomLink(url) {
+  const { canonicalUrl } = extractShopeeIds(parseShopeeUrl(url));
+  if (!canonicalUrl) throw new Error("ไม่พบรหัสร้านค้าและสินค้าใน URL Shopee");
+  const page = "https://affiliate.shopee.co.th/offer/custom_link";
+  const tab = await chrome.tabs.create({ url: page, active: false });
+  await waitForTabComplete(tab.id);
+  const [{ result } = {}] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id }, args: [canonicalUrl],
+    func: async (source) => {
+      const wait = async (fn) => {
+        const deadline = Date.now() + 18000;
+        while (Date.now() < deadline) {
+          const value = fn();
+          if (value) return value;
+          await new Promise(resolve => setTimeout(resolve, 300));
+        }
+      };
+      const onPage = () => location.origin === "https://affiliate.shopee.co.th" && location.pathname === "/offer/custom_link";
+      if (!onPage()) return null;
+      const input = await wait(() => [...document.querySelectorAll("textarea")].find(el =>
+        !el.disabled && !el.readOnly && el.getClientRects().length && /shopee|ลิงก์|link/i.test(el.placeholder)));
+      if (!input || input.value || !onPage()) return null;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(input,source);
+      input.dispatchEvent(new Event("input",{ bubbles:true }));
+      await new Promise(resolve => setTimeout(resolve,400));
+      const button = await wait(() => [...document.querySelectorAll("button")].find(el =>
+        !el.disabled && el.getClientRects().length && /^(เอาลิงก์|รับลิงก์|getlink|generatelink)$/i.test(el.innerText.replace(/\s/g,""))));
+      if (!button || input.value !== source || !onPage()) return null;
+      button.click();
+      return await wait(() => [...document.querySelectorAll('[role="dialog"] textarea,[role="dialog"] input,.ant-modal textarea,.ant-modal input')]
+        .find(el => el.getClientRects().length && /^https:\/\/s\.shopee\.co\.th\/[\w-]+$/.test(el.value.trim()))?.value.trim()) || null;
+    }
+  });
+  if (!result) throw new Error("แปลงลิงก์ไม่ได้ ตรวจสอบการล็อกอินในแท็บ Shopee Affiliate หรือวางลิงก์สั้นในคิวสินค้า");
+  if ((await chrome.tabs.get(tab.id))?.url === page) await chrome.tabs.remove(tab.id);
+  return { offerUrl: result };
 }
 
 async function waitForTabComplete(tabId) {
@@ -3007,6 +3083,228 @@ async function handleTikTokDone(payload = {}) {
     await notify("TikTok Automation", msg);
   } else {
     await notify("TikTok Automation", "ล้มเหลว: " + (payload.error || "ไม่ทราบสาเหตุ"));
+  }
+  return { ok: true };
+}
+
+const FACEBOOK_REELS_CREATE_URL = "https://www.facebook.com/reels/create";
+const FACEBOOK_ME_REELS_URL = "https://www.facebook.com/me/reels";
+
+async function sendFacebookReel(payload = {}) {
+  const runVersion = facebookStopVersion;
+  await chrome.storage.local.set({ facebookStopRequested: false });
+
+  const videoUrl = payload.videoUrl || "";
+  if (!videoUrl) throw new Error("ไม่พบไฟล์วิดีโอสำหรับโพสต์ Facebook Reels");
+
+  const tabId = await openFacebookReelsCreateTab();
+  await chrome.storage.local.set({ activeFacebookTabId: tabId });
+
+  try {
+    await notify("Facebook Reels", "กำลังเตรียมไฟล์วิดีโอสำหรับอัปโหลด Facebook Reels...");
+    const preparedVideo = await retryVideoPreparation(videoUrl);
+    assertRunNotStopped(runVersion, facebookStopVersion);
+
+    const base64Data = preparedVideo.base64;
+    const mimeType = preparedVideo.mimeType || "video/mp4";
+
+    const ready = await ensureFacebookReelsContentScript(tabId);
+    if (!ready) {
+      throw new Error("ไม่สามารถเชื่อมต่อสคริปต์หน้า Facebook Reels ได้ ลองรีเฟรชหน้าแล้วลองใหม่");
+    }
+
+    await notify("Facebook Reels", "กำลังอัปโหลดวิดีโอและกรอกแคปชั่นบน Facebook Reels...");
+    const dataUrl = `data:${mimeType};base64,${base64Data}`;
+    const videoPayloadUrl = await transferVideoDataUrl(tabId, dataUrl);
+    assertRunNotStopped(runVersion, facebookStopVersion);
+
+    const response = await chrome.tabs.sendMessage(tabId, {
+      type: "FACEBOOK_UPLOAD_REEL",
+      payload: {
+        jobId: payload.jobId || "",
+        videoUrl: videoPayloadUrl,
+        filename: payload.filename || "shopee_reel.mp4",
+        caption: payload.caption || "",
+        hashtags: Array.isArray(payload.hashtags) ? payload.hashtags : [],
+        productUrl: payload.productUrl || "",
+        productName: payload.productName || "",
+        linkPlacement: payload.linkPlacement || "both",
+        firstComment: payload.firstComment || "",
+        scheduleTime: payload.scheduleTime || ""
+      }
+    });
+
+    if (!response?.ok) {
+      throw new Error(response?.error || "เริ่มอัปโหลด Facebook Reels ไม่สำเร็จ");
+    }
+    if (runVersion !== facebookStopVersion) {
+      await chrome.tabs.sendMessage(tabId, { type: "FACEBOOK_STOP" }).catch(() => {});
+      throw createBackgroundStopError();
+    }
+
+    return { ok: true, started: true, tabId };
+  } catch (err) {
+    await chrome.storage.local.remove("activeFacebookTabId");
+    await detachDebuggerTab(tabId).catch(() => {});
+    throw err;
+  }
+}
+
+async function openFacebookReelsCreateTab() {
+  const existing = await chrome.tabs.query({ url: "https://www.facebook.com/reels/create*" });
+  let tab = existing[0];
+  if (tab) {
+    await chrome.tabs.update(tab.id, { url: FACEBOOK_REELS_CREATE_URL, active: true });
+    try {
+      await chrome.windows.update(tab.windowId, { focused: true });
+    } catch (_) {}
+    await waitForTabComplete(tab.id);
+    await sleep(1800);
+  } else {
+    tab = await chrome.tabs.create({ url: FACEBOOK_REELS_CREATE_URL, active: true });
+    await waitForTabComplete(tab.id);
+    await sleep(2200);
+  }
+
+  const checkTab = await chrome.tabs.get(tab.id).catch(() => null);
+  if (checkTab?.url && /\/login(?:[/?#]|$)|checkpoint/i.test(checkTab.url)) {
+    await notify("Facebook Reels", "กรุณาเข้าสู่ระบบ Facebook ในแท็บที่เปิดขึ้นมาก่อนดำเนินการ");
+    throw new Error("ยังไม่ได้เข้าสู่ระบบ Facebook (กรุณา Login ในแท็บที่เปิดขึ้นมา)");
+  }
+
+  await chrome.storage.local.set({ activeFacebookTabId: tab.id });
+  await ensureDebuggerAttached(tab.id).catch(() => {});
+  return tab.id;
+}
+
+async function ensureFacebookReelsContentScript(tabId) {
+  for (let i = 0; i < 8; i += 1) {
+    try {
+      const res = await chrome.tabs.sendMessage(tabId, { type: "FACEBOOK_PING" });
+      if (res?.pong) return true;
+    } catch (_) {}
+
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ["content/facebook-reels-automation.js"]
+      });
+    } catch (_) {}
+    await sleep(400);
+  }
+  return false;
+}
+
+async function handleFacebookReelPublished(payload = {}, sender) {
+  const tabId = sender?.tab?.id || (await chrome.storage.local.get("activeFacebookTabId")).activeFacebookTabId;
+  const jobId = payload.jobId || "";
+  const firstComment = String(payload.firstComment || "").trim();
+  const runVersion = facebookStopVersion;
+
+  if (!firstComment || !tabId) {
+    return handleFacebookDone({
+      success: true,
+      posted: true,
+      scheduled: Boolean(payload.scheduled),
+      scheduleTime: payload.scheduleTime || "",
+      commentPosted: false,
+      jobId
+    });
+  }
+
+  // รันการเปิดคลิป Reels ล่าสุดและโพสต์คอมเมนต์แรกใน background โดยไม่บล็อก sendResponse
+  (async () => {
+    try {
+      await notify("Facebook Reels", "โพสต์คลิปแล้ว กำลังรอ Facebook ประมวลผลเพื่อแปะลิงก์ในคอมเมนต์แรก...");
+      await sleep(5000);
+      assertRunNotStopped(runVersion, facebookStopVersion);
+
+      let currentTab = await chrome.tabs.get(tabId).catch(() => null);
+      let currentUrl = currentTab?.url || "";
+
+      // ถ้า Facebook ยังไม่ได้พาไปหน้า /reel/<id> ให้ไปหน้าโปรไฟล์ Reels ของบัญชีปัจจุบันเพื่อเปิดคลิปล่าสุด
+      if (!/facebook\.com\/reel\/\d+/i.test(currentUrl)) {
+        await chrome.tabs.update(tabId, { url: FACEBOOK_ME_REELS_URL, active: true });
+        await waitForTabComplete(tabId);
+        await sleep(3000);
+      }
+
+      assertRunNotStopped(runVersion, facebookStopVersion);
+      const ready = await ensureFacebookReelsContentScript(tabId);
+      if (!ready) {
+        throw new Error("เชื่อมต่อสคริปต์หน้า Facebook Reels สำหรับคอมเมนต์ไม่สำเร็จ");
+      }
+
+      const commentResult = await chrome.tabs.sendMessage(tabId, {
+        type: "FACEBOOK_POST_FIRST_COMMENT",
+        payload: {
+          jobId,
+          commentText: firstComment,
+          maxWaitMs: 75000
+        }
+      });
+
+      if (commentResult?.ok && commentResult?.commentPosted) {
+        await handleFacebookDone({
+          success: true,
+          posted: true,
+          commentPosted: true,
+          reelUrl: commentResult.reelUrl || currentUrl,
+          jobId
+        });
+      } else {
+        await handleFacebookDone({
+          success: true,
+          posted: true,
+          commentPosted: false,
+          commentWarning: commentResult?.error || "โพสต์คลิปแล้ว แต่ยังไม่พบช่องคอมเมนต์ (คลิปอาจยังประมวลผลอยู่)",
+          reelUrl: commentResult?.reelUrl || currentUrl,
+          jobId
+        });
+      }
+    } catch (err) {
+      if (err?.code === "STOP_REQUESTED") {
+        await handleFacebookDone({ success: true, stopped: true, jobId });
+        return;
+      }
+      await handleFacebookDone({
+        success: true,
+        posted: true,
+        commentPosted: false,
+        commentWarning: err?.message || String(err),
+        jobId
+      });
+    }
+  })();
+
+  return { ok: true, awaitingComment: true };
+}
+
+async function handleFacebookDone(payload = {}) {
+  console.log("Facebook Reels Done:", payload);
+  const stored = await chrome.storage.local.get("activeFacebookTabId");
+  if (stored.activeFacebookTabId) {
+    await detachDebuggerTab(stored.activeFacebookTabId);
+  }
+  await chrome.storage.local.remove("activeFacebookTabId");
+  if (payload.jobId) {
+    await chrome.storage.local.set({ [`facebookJob:${payload.jobId}`]: payload });
+  }
+  if (payload.stopped) {
+    await notify("Facebook Reels", "หยุดการโพสต์ Facebook Reels แล้ว");
+    return { ok: true };
+  }
+  if (payload.success) {
+    const msg = payload.scheduled
+      ? `ตั้งเวลาโพสต์ Facebook Reels สำเร็จแล้ว ✅${payload.scheduleTime ? ` (${payload.scheduleTime.replace("T", " ")})` : ""}`
+      : (payload.commentPosted
+          ? "โพสต์ Facebook Reels + แปะลิงก์คอมเมนต์แรกสำเร็จ ✅"
+          : (payload.commentWarning
+              ? `โพสต์ Facebook Reels สำเร็จ ✅ (แจ้งเตือนคอมเมนต์: ${payload.commentWarning})`
+              : "โพสต์ Facebook Reels สำเร็จแล้ว ✅"));
+    await notify("Facebook Reels", msg);
+  } else {
+    await notify("Facebook Reels", "โพสต์ Facebook ล้มเหลว: " + (payload.error || "ไม่ทราบสาเหตุ"));
   }
   return { ok: true };
 }

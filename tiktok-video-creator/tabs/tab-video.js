@@ -16,7 +16,8 @@ import {
 } from "../modules/prompt-builder.js";
 import { analyzeProductImages, fileToDataUrl } from "../modules/image-analyzer.js";
 import { openGoogleFlow } from "../modules/google-flow.js";
-import { downloadVideo, publishVideo, scheduleVideo, sendVideoToTikTokStudio } from "../modules/video-output.js";
+import { downloadVideo, publishVideo, publishVideoToFacebook, scheduleVideo, scheduleVideoToFacebook, sendVideoToTikTokStudio } from "../modules/video-output.js";
+import { isShopeeProduct, facebookOfferKey, isShopeeOffer, ensureFacebookOffer, restoreFacebookOffers } from "../modules/facebook-post.js";
 import { getFreshScheduleDateTime } from "../modules/schedule-time.js";
 import { normalizePostDelay, postDelayMs } from "../modules/post-delay.js";
 
@@ -40,7 +41,7 @@ const stopWaiters = new Set();
 
 export async function initVideoTab(injectedHelpers) {
   helpers = injectedHelpers;
-  const stored = await chrome.storage.local.get(["creatorState", "productQueue", "activeFlowTabId", "activeTikTokTabId", "activeMetaTabId"]);
+  const stored = await chrome.storage.local.get(["creatorState", "productQueue", "activeFlowTabId", "activeTikTokTabId", "activeMetaTabId", "activeFacebookTabId"]);
   const { settings: savedOptions = {} } = await chrome.storage.sync.get("settings");
 
   const optionDefaults = {
@@ -72,6 +73,7 @@ export async function initVideoTab(injectedHelpers) {
     presenter: initialPresenter,
   });
   productQueue = resetStaleStatuses(normalizeProductQueue(stored.productQueue));
+  await restoreFacebookOffers(productQueue, chrome.storage.local);
 
   populateStyleDropdown();
   renderPills("mood-pills", MOODS, settings.mood, (value) => updateSettings({ mood: value }));
@@ -83,7 +85,7 @@ export async function initVideoTab(injectedHelpers) {
   renderQueue();
 
   // Sync running state from storage on load
-  const isRunning = Boolean(stored.activeFlowTabId || stored.activeTikTokTabId || stored.activeMetaTabId);
+  const isRunning = Boolean(stored.activeFlowTabId || stored.activeTikTokTabId || stored.activeMetaTabId || stored.activeFacebookTabId);
   isProcessing = isRunning;
   setBatchButtons(isRunning);
 }
@@ -96,6 +98,7 @@ export async function persistVideoTabState() {
 export async function syncSelectedProductToVideoTab() {
   const stored = await chrome.storage.local.get(["productQueue"]);
   productQueue = resetStaleStatuses(normalizeProductQueue(stored.productQueue));
+  await restoreFacebookOffers(productQueue, chrome.storage.local);
   renderQueue();
   await persistState();
   helpers.logActivity?.(`โหลดคิวสินค้าใหม่: ${productQueue.length} รายการ`, "success");
@@ -349,7 +352,7 @@ function normalizeSettings(value) {
     aspectRatio: "9:16",
     videoRefMode: value.videoRefMode === "ingredients" ? "ingredients" : "frames",
     flowGenMode: ["video", "image"].includes(value.flowGenMode) ? value.flowGenMode : "combined",
-    postAction: value.postAction === "both" ? "draft" : (["download", "draft", "post", "schedule"].includes(value.postAction) ? value.postAction : "post"),
+    postAction: value.postAction === "both" ? "draft" : (["download", "facebook_post", "facebook_schedule", "draft", "post", "schedule"].includes(value.postAction) ? value.postAction : "post"),
     postNoLink: Boolean(value.postNoLink),
     postRandomCaptionHook: value.postRandomCaptionHook !== undefined ? Boolean(value.postRandomCaptionHook) : true,
     postCustomProductName: (value.postCustomProductName || "").trim(),
@@ -367,10 +370,10 @@ function syncScheduleTimeVisibility() {
   const action = getValue("post-action");
   const container = document.querySelector("#schedule-time-container");
   if (container) {
-    container.style.display = action === "schedule" ? "block" : "none";
+    container.style.display = (action === "schedule" || action === "facebook_schedule") ? "block" : "none";
   }
   const delayContainer = document.querySelector("#post-delay-container");
-  if (delayContainer) delayContainer.style.display = action === "post" ? "block" : "none";
+  if (delayContainer) delayContainer.style.display = (action === "post" || action === "facebook_post") ? "block" : "none";
 
   // Update preview
   const dateVal = getValue("post-schedule-date");
@@ -505,18 +508,27 @@ function syncPostActionUI() {
   const select = document.querySelector("#post-action");
   if (!select) return;
 
-  const allShopee = productQueue.length > 0 && productQueue.every(p => p.source === "shopee" || (p.productUrl && /shopee\.co\.th/i.test(p.productUrl)));
+  const allShopee = productQueue.length > 0 && productQueue.every(p => isShopeeProduct(p));
+  const fbOpt = select.querySelector('option[value="facebook_post"]');
+  const fbScheduleOpt = select.querySelector('option[value="facebook_schedule"]');
   const draftOpt = select.querySelector('option[value="draft"]');
   const postOpt = select.querySelector('option[value="post"]');
   const scheduleOpt = select.querySelector('option[value="schedule"]');
 
   if (allShopee) {
+    if (fbOpt) fbOpt.disabled = false;
+    if (fbScheduleOpt) fbScheduleOpt.disabled = false;
     if (draftOpt) draftOpt.disabled = true;
     if (postOpt) postOpt.disabled = true;
     if (scheduleOpt) scheduleOpt.disabled = true;
-    select.value = "download";
-    settings.postAction = "download";
+    if (!["download", "facebook_post", "facebook_schedule"].includes(settings.postAction)) {
+      select.value = "facebook_post";
+      settings.postAction = "facebook_post";
+      syncScheduleTimeVisibility();
+    }
   } else {
+    if (fbOpt) fbOpt.disabled = false;
+    if (fbScheduleOpt) fbScheduleOpt.disabled = false;
     if (draftOpt) draftOpt.disabled = false;
     if (postOpt) postOpt.disabled = false;
     if (scheduleOpt) scheduleOpt.disabled = false;
@@ -615,6 +627,12 @@ function productMarkup(p, index) {
         </label>
 
         ${hookDropdownMarkup}
+
+        ${isShopeeProduct(p) ? `<label class="field">
+          <span class="field__label">ลิงก์ Shopee Affiliate สำหรับ Facebook Reels</span>
+          <input class="input batch-facebook-url" type="url" placeholder="วางลิงก์สินค้า หรือเว้นว่างเพื่อแปลงก่อนโพสต์"
+            value="${escapeAttr(p.offerUrl || p.affiliateUrl || p.affiliate_url || "")}">
+        </label><button type="button" class="btn batch-convert-link">แปลงและเก็บลิงก์ Affiliate</button>` : ""}
 
         <label class="field">
           <span class="field__label">จุดขาย / ไฮไลต์</span>
@@ -743,6 +761,26 @@ function bindBatchEvents() {
       updatePrompts(item, p);
       persistState();
       renderCountersOnly();
+    });
+    item.querySelector(".batch-convert-link")?.addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        helpers.showStatus("กำลังตรวจลิงก์ Shopee Affiliate...", "info");
+        const url = await ensureFacebookOffer(p);
+        item.querySelector(".batch-facebook-url").value = url;
+        await persistState();
+        helpers.showStatus("เก็บลิงก์ Affiliate แล้ว", "success");
+      } catch (error) {
+        helpers.showStatus(error.message, "error");
+      } finally { button.disabled = false; }
+    });
+    item.querySelector(".batch-facebook-url")?.addEventListener("input", (e) => {
+      p.offerUrl = e.target.value.trim();
+      const key = facebookOfferKey(p);
+      if (key && !p.offerUrl) chrome.storage.local.remove(key);
+      if (key && isShopeeOffer(p.offerUrl)) chrome.storage.local.set({ [key]: p.offerUrl });
+      persistState();
     });
     item.querySelector(".batch-highlights")?.addEventListener("input", (e) => {
       p.highlights = e.target.value;
@@ -1016,10 +1054,18 @@ async function processQueue() {
       if (product.videoUrl) {
         product.productUrl = resolveProductUrl(product);
         await persistState();
-        const isShopee = product.source === "shopee" || (product.productUrl && /shopee\.co\.th/i.test(product.productUrl));
-        const action = isShopee ? "download" : await getPostAction();
+        const isShopee = isShopeeProduct(product);
+        const requestedAction = await getPostAction();
+        const action = isShopee
+          ? (["facebook_post", "facebook_schedule"].includes(requestedAction) ? requestedAction : "download")
+          : requestedAction;
+        if (isShopee && action.startsWith("facebook_")) {
+          await ensureFacebookOffer(product);
+          await persistState();
+          renderQueue();
+        }
         let downloadedInfo = null;
-        if (["download", "draft", "post", "schedule"].includes(action)) {
+        if (["download", "facebook_post", "facebook_schedule", "draft", "post", "schedule"].includes(action)) {
           assertNotStopped();
           helpers.logActivity?.(`สินค้า ${i + 1}: กำลังดาวน์โหลดวิดีโออัตโนมัติ...`, "info");
           const downloaded = await runInterruptibly(() => downloadVideo(product.videoUrl, product));
@@ -1029,6 +1075,44 @@ async function processQueue() {
           downloadedInfo = downloaded;
           helpers.logActivity?.(`สินค้า ${i + 1}: ✅ ดาวน์โหลดวิดีโอสำเร็จ (${downloaded.filename || "video.mp4"})`, "success");
           await persistState();
+        }
+        if (isShopee && downloadedInfo) {
+          assertNotStopped();
+          helpers.logActivity?.(`สินค้า ${i + 1} (Shopee): กำลังบันทึกข้อมูลสินค้าลงไฟล์ CSV...`, "info");
+          await saveShopeeProductToCsv(product, downloadedInfo.filename || `${product.productId || "shopee"}_shopee.mp4`);
+        }
+        if (action === "facebook_post") {
+          assertNotStopped();
+          helpers.logActivity?.(`สินค้า ${i + 1}: กำลังอัปโหลดและโพสต์ Facebook Reels + แปะลิงก์อัตโนมัติ...`, "info");
+          await retryPostStep(`โพสต์ Facebook Reels สินค้า ${i + 1}`, async () => {
+            assertNotStopped();
+            const fbRes = await publishVideoToFacebook(product.preparedVideoUrl || product.videoUrl, product);
+            assertNotStopped();
+            if (fbRes?.commentPosted) {
+              helpers.logActivity?.(`สินค้า ${i + 1}: ✅ โพสต์ Facebook Reels + แปะลิงก์คอมเมนต์แรกสำเร็จ!`, "success");
+            } else if (fbRes?.commentWarning) {
+              helpers.logActivity?.(`สินค้า ${i + 1}: ✅ โพสต์ Facebook Reels สำเร็จ (หมายเหตุคอมเมนต์: ${fbRes.commentWarning})`, "info");
+            } else {
+              helpers.logActivity?.(`สินค้า ${i + 1}: ✅ โพสต์ Facebook Reels สำเร็จ!`, "success");
+            }
+          });
+          postedNow = true;
+        }
+        if (action === "facebook_schedule") {
+          assertNotStopped();
+          helpers.logActivity?.(`สินค้า ${i + 1}: กำลังอัปโหลดและตั้งเวลาโพสต์ Facebook Reels + แปะลิงก์อัตโนมัติ...`, "info");
+          const interval = parseInt(settings.postScheduleInterval, 10) || 10;
+          const minutesOffset = scheduledCount * interval;
+          await retryPostStep(`ตั้งเวลาโพสต์ Facebook Reels สินค้า ${i + 1}`, async () => {
+            assertNotStopped();
+            const fbRes = await scheduleVideoToFacebook(product.preparedVideoUrl || product.videoUrl, product, minutesOffset);
+            assertNotStopped();
+            helpers.logActivity?.(
+              `สินค้า ${i + 1}: ✅ ตั้งเวลาโพสต์ Facebook Reels สำเร็จ!${fbRes?.scheduleTime ? ` (${fbRes.scheduleTime.replace("T", " ")})` : ""}`,
+              "success"
+            );
+          });
+          scheduledCount += 1;
         }
         if (action === "draft") {
           assertNotStopped();
@@ -1056,11 +1140,6 @@ async function processQueue() {
           await retryPostStep(`ตั้งเวลาโพสต์ TikTok สินค้า ${i + 1}`, () => scheduleVideo(product.preparedVideoUrl || product.videoUrl, product, minutesOffset));
           assertNotStopped();
           scheduledCount += 1;
-        }
-        if (isShopee && downloadedInfo) {
-          assertNotStopped();
-          helpers.logActivity?.(`สินค้า ${i + 1} (Shopee): กำลังบันทึกข้อมูลสินค้าลงไฟล์ CSV...`, "info");
-          await saveShopeeProductToCsv(product, downloadedInfo.filename || `${product.productId || "shopee"}_shopee.mp4`);
         }
         product.status = "done";
         product.errorMessage = "";
@@ -1144,7 +1223,7 @@ async function processQueue() {
     finalLevel = error?.code === "STOP_REQUESTED" ? "info" : "error";
   } finally {
     stopRequested = false;
-    await chrome.storage.local.remove(["activeFlowTabId", "activeTikTokTabId"]);
+    await chrome.storage.local.remove(["activeFlowTabId", "activeTikTokTabId", "activeFacebookTabId"]);
     batchProcessing = false;
     activeJobRefresh += 1;
     isProcessing = false;
@@ -1302,11 +1381,12 @@ async function requestStop() {
   helpers.showStatus("กำลังหยุด...", "info");
   
   // ตั้งค่าใน storage เพื่อให้ content script ได้รับทราบผ่าน storage listener ทันที
-  await chrome.storage.local.set({ tiktokStopRequested: true, flowStopRequested: true });
+  await chrome.storage.local.set({ tiktokStopRequested: true, flowStopRequested: true, facebookStopRequested: true });
 
   await Promise.allSettled([
     chrome.runtime.sendMessage({ type: "FLOW_STOP" }),
-    chrome.runtime.sendMessage({ type: "TIKTOK_STOP" })
+    chrome.runtime.sendMessage({ type: "TIKTOK_STOP" }),
+    chrome.runtime.sendMessage({ type: "FACEBOOK_STOP" })
   ]);
 }
 
@@ -1398,10 +1478,54 @@ async function handleDownload(product) {
 }
 
 async function handlePost(product) {
-  const isShopee = product.source === "shopee" || (product.productUrl && /shopee\.co\.th/i.test(product.productUrl));
-  const action = isShopee ? "download" : await getPostAction();
+  const isShopee = isShopeeProduct(product);
+  const requestedAction = await getPostAction();
+  const action = isShopee
+    ? (["facebook_post", "facebook_schedule"].includes(requestedAction) ? requestedAction : "download")
+    : requestedAction;
   if (action === "download") {
     return handleDownload(product);
+  }
+
+  if (action === "facebook_post" || action === "facebook_schedule") {
+    const isFbSchedule = action === "facebook_schedule";
+    const fbActionLabel = isFbSchedule ? "ตั้งเวลาโพสต์ Facebook Reels" : "โพสต์ Facebook Reels";
+    try {
+      if (!product.videoUrl) throw new Error("กรุณาวาง URL วิดีโอ");
+      helpers.showStatus(`กำลังดาวน์โหลดและเตรียม${fbActionLabel}...`, "info");
+      const downloaded = await downloadVideo(product.videoUrl, product).catch((err) => {
+        helpers.logActivity?.(`ดาวน์โหลดก่อนโพสต์ Facebook ล้มเหลว: ${err.message}`, "error");
+        return null;
+      });
+      product.preparedVideoUrl = downloaded?.videoUrl || product.preparedVideoUrl || "";
+      product.preparedVideoMimeType = downloaded?.mimeType || product.preparedVideoMimeType || "";
+      if (isShopee && downloaded) {
+        await saveShopeeProductToCsv(product, downloaded.filename || `${product.productId || "shopee"}_shopee.mp4`);
+      }
+      await persistState();
+      helpers.showStatus(`กำลัง${fbActionLabel} + แปะลิงก์...`, "info");
+      const fbRes = await retryPostStep(fbActionLabel, () =>
+        isFbSchedule
+          ? scheduleVideoToFacebook(product.preparedVideoUrl || product.videoUrl, product)
+          : publishVideoToFacebook(product.preparedVideoUrl || product.videoUrl, product)
+      );
+      product.status = "done";
+      await persistState();
+      renderQueue();
+      helpers.showStatus(
+        isFbSchedule
+          ? `✅ ตั้งเวลาโพสต์ Facebook Reels สำเร็จ!${fbRes?.scheduleTime ? ` (${fbRes.scheduleTime.replace("T", " ")})` : ""}`
+          : (fbRes?.commentPosted
+              ? "✅ โพสต์ Facebook Reels + แปะลิงก์คอมเมนต์แรกสำเร็จ!"
+              : (fbRes?.commentWarning
+                  ? `✅ โพสต์ Facebook Reels สำเร็จ (${fbRes.commentWarning})`
+                  : "✅ โพสต์ Facebook Reels สำเร็จ!")),
+        "success"
+      );
+    } catch (err) {
+      helpers.showStatus(err.message, "error");
+    }
+    return;
   }
 
   if (action === "draft") {
@@ -1446,11 +1570,13 @@ async function getPostAction() {
     settings.postAction,
     syncSettings.postDefaults?.afterCreateAction
   ];
-  return candidates.find((value) => ["download", "draft", "post", "schedule"].includes(value)) || "post";
+  return candidates.find((value) => ["download", "facebook_post", "facebook_schedule", "draft", "post", "schedule"].includes(value)) || "post";
 }
 
 function getActionButtonText(action) {
   if (action === "download") return `${downloadIcon()} Download`;
+  if (action === "facebook_post") return `${sendIcon()} โพสต์ Facebook`;
+  if (action === "facebook_schedule") return `${clockIcon()} ตั้งเวลา Facebook`;
   if (action === "draft") return `${saveIcon()} บันทึกแบบร่าง`;
   if (action === "schedule") return `${clockIcon()} ตั้งเวลาโพสต์`;
   return `${sendIcon()} โพสต์ TikTok`;
@@ -1653,7 +1779,8 @@ async function saveShopeeProductToCsv(product, videoFilename) {
   const truncated = truncateShopeeCaptionAndHashtags(caption, hashtagList);
   
   const cleanCaption = truncated.caption.replace(/"/g, '""');
-  const productLinks = String(product.productUrl || "").replace(/"/g, '""');
+  const affiliateLink = String(await ensureFacebookOffer(product) || "").replace(/"/g, '""');
+  const productLinks = String(product.canonicalUrl || product.productUrl || "").replace(/"/g, '""');
   const hashtags = truncated.hashtags.replace(/"/g, '""');
   
   const exists = rows.find(r => r.video === videoName);
@@ -1662,17 +1789,19 @@ async function saveShopeeProductToCsv(product, videoFilename) {
       video: videoName,
       caption: cleanCaption,
       product_links: productLinks,
+      affiliate_link: affiliateLink,
       hashtags: hashtags
     });
   } else {
     exists.caption = cleanCaption;
     exists.product_links = productLinks;
+    exists.affiliate_link = affiliateLink;
     exists.hashtags = hashtags;
   }
   await chrome.storage.local.set({ [csvKey]: rows });
   
-  const header = "video,caption,product_links,hashtags,\n";
-  const body = rows.map(r => `"${r.video}","${r.caption}","${r.product_links}","${r.hashtags}",`).join("\n");
+  const header = "video,caption,product_links,hashtags,affiliate_link\n";
+  const body = rows.map(r => `"${r.video}","${r.caption}","${r.product_links}","${r.hashtags}","${r.affiliate_link || ""}"`).join("\n");
   const csvContent = header + body;
   
   // แปลงเป็น Base64 เพื่อความปลอดภัยในการดาวน์โหลดไฟล์ CSV ผ่าน data: URI ใน Chrome
@@ -1715,11 +1844,11 @@ function toInputTime(date) {
 }
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== "local" || !(changes.activeFlowTabId || changes.activeTikTokTabId || changes.activeMetaTabId)) return;
+  if (areaName !== "local" || !(changes.activeFlowTabId || changes.activeTikTokTabId || changes.activeMetaTabId || changes.activeFacebookTabId)) return;
   const refresh = ++activeJobRefresh;
-  chrome.storage.local.get(["activeFlowTabId", "activeTikTokTabId", "activeMetaTabId"]).then((stored) => {
+  chrome.storage.local.get(["activeFlowTabId", "activeTikTokTabId", "activeMetaTabId", "activeFacebookTabId"]).then((stored) => {
     if (refresh !== activeJobRefresh || batchProcessing) return;
-    const running = Boolean(stored.activeFlowTabId || stored.activeTikTokTabId || stored.activeMetaTabId);
+    const running = Boolean(stored.activeFlowTabId || stored.activeTikTokTabId || stored.activeMetaTabId || stored.activeFacebookTabId);
     isProcessing = running;
     setBatchButtons(running);
   });
