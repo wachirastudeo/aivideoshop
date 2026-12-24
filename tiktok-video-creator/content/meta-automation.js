@@ -357,7 +357,7 @@
       : '';
     const productLetteringOnly = 'META VIDEO TEXT RULE — EVERY FRAME: Preserve ONLY lettering physically part of the original product design, fixed to the same surface, size and position as it moves. Never invent missing letters or copy wording onto other surfaces. Remove all reference-image overlays from the first frame onward, including seller graphics, price stickers, banners, watermarks and UI. Keep backgrounds and props free of writing. No subtitles, captions, titles, generated logos or floating characters. Speech is audio only.';
     const speechOpening = kind === 'video' && !isMusicOnly && !phoneFilmInstallation
-      ? 'คำแรกที่พูดต้องเป็นชนิดสินค้าภาษาไทย ตามด้วยจุดเด่นทันที ห้ามทักทาย ห้ามแนะนำตัว ห้ามเรียกผู้ชมก่อนเข้าเรื่อง ทุกฉากและทุกพาร์ต ห้ามโบกมือหรือยกมือไหว้เปิดคลิป'
+      ? 'คำแรกที่พูดต้องเป็นชนิดสินค้าภาษาไทย ตามด้วยจุดเด่นที่ช่วยคนกลุ่มเดียวในสถานการณ์ที่ระบุใน REVIEW AUDIENCE ห้ามทักทาย ห้ามแนะนำตัว ห้ามเรียกผู้ชมก่อนเข้าเรื่อง ทุกฉากและทุกพาร์ต ห้ามโบกมือหรือยกมือไหว้เปิดคลิป'
       : '';
     const opening = kind === 'video' ? [direction, speechOpening, productLetteringOnly, thaiAudioMandate, noPriceRule, plusSizeBody] : [plusSizeBody, direction, metaTextOverlayMandate, noPriceRule];
     const exportReminder = multipart ? `FINAL DELIVERY: Attach the actual joined ${duration}-second MP4 as one file.` : '';

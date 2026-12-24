@@ -1253,49 +1253,28 @@ export function resolveClipText(productInfo, settings = {}) {
   return phrase;
 }
 
-function buildDefaultThaiVoiceoverLine(productInfo = {}, settings = {}, auto = {}) {
-  const polite = auto?.presenter === "man" ? "ครับ" : "ค่ะ";
-  const cleanText = (val) => stripForbiddenVideoWords(
-    stripPriceText(sanitizePolicySensitiveText(String(val || "")))
-  )
-    .replace(/(?:สวัสดี(?:ครับ|ค่ะ)?|หวัดดี(?:ครับ|ค่ะ)?|\bhello\b|\bhi\b)/gi, " ")
-    .replace(/\b[A-Za-z0-9][A-Za-z0-9._/-]*\d[A-Za-z0-9._/-]*\b/g, " ")
-    .replace(/\d+(?:\.\d+)?\s*%?/g, " ")
-    .replace(/[•|·/\\()[\]{}"'`~!@#$%^&*_+=<>?]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  const clipPhrase = cleanText(settings?.clipText);
-  if (clipPhrase && /[\u0E00-\u0E7F]/.test(clipPhrase) && clipPhrase.length >= 6 && clipPhrase.length <= 36) {
-    return /ครับ|ค่ะ|นะ/.test(clipPhrase)
-      ? clipPhrase
-      : `ตัวนี้${clipPhrase}เลย${polite}`;
+function reviewAudience(product) {
+  const name = getVisualProductName(product) || product.name || "";
+  const details = name + " " + (product.highlights || "");
+  if (/ซิม|\bsim\b/i.test(name) && /รายปี|12 เดือน|1 ปี/.test(details))
+    return ["คนใช้เน็ตมือถือทุกวันและไม่อยากต่อแพ็กบ่อย", "ซิมรายปีเหมาะกับคนที่ไม่อยากต่อแพ็กทุกเดือน"];
+  if (/กระเป๋า|bag/i.test(name)) {
+    if (/ใส่แท็บเล็ต|ใส่ไอแพด|ใส่โน้ตบุ๊ก/.test(details)) {
+      const device = details.match(/ใส่(แท็บเล็ต|ไอแพด|โน้ตบุ๊ก)/)[1];
+      return ["คนพก" + device + "ไปทำงาน", "กระเป๋าใบนี้ใส่" + device + "ไปทำงานได้"];
+    }
+    if (/สะพายข้าง|crossbody/i.test(name))
+      return ["คนเดินตลาดที่ต้องใช้สองมือเลือกของ", "กระเป๋าสะพายข้างช่วยให้มือว่างตอนเลือกของ"];
   }
-
-  const rawProductText = `${getVisualProductName(productInfo)} ${productInfo.name || ""} ${productInfo.category || ""} ${productInfo.highlights || ""}`;
-  const highlightLines = String(productInfo.highlights || "")
-    .split(/[\n•,;]+/)
-    .map(cleanText)
-    .filter((line) => /[\u0E00-\u0E7F]/.test(line) && line.length >= 6 && line.length <= 28 && !/เน้นจุดเด่น|ประโยชน์ที่ลูกค้า|สินค้านี้/.test(line));
-
-  if (highlightLines.length) {
-    const best = highlightLines[0];
-    return /ครับ|ค่ะ|นะ/.test(best) ? best : `ตัวนี้${best}เลย${polite}`;
-  }
-
-  if (isFootwearProduct(productInfo)) {
-    return `คู่นี้ทรงสวย น้ำหนักเบา เดินสบายเท้ามากเลย${polite}`;
-  }
-  if (isClothingProduct(rawProductText)) {
-    return `ตัวนี้ทรงสวย ผ้านุ่ม ใส่สบาย ดูดีมากเลย${polite}`;
-  }
-  if (/(กระบอกน้ำ|แก้วน้ำ|ขวดน้ำ|แก้วเก็บความเย็น|tumbler|bottle)/i.test(rawProductText)) {
-    return `ใบนี้ดีไซน์สวย พกพาสะดวก ใช้งานดีมากเลย${polite}`;
-  }
-  if (/(กระเป๋า|เป้|bag|backpack|wallet|tote|handbag)/i.test(rawProductText)) {
-    return `ใบนี้ดีไซน์สวย แมตช์ง่าย ใช้งานได้ทุกวันเลย${polite}`;
-  }
-  return `ตัวนี้ดีไซน์สวย ใช้งานง่าย ตอบโจทย์มากเลย${polite}`;
+  if (/ถุงเท้า/.test(name) && /กันทาก|ป้องกันทาก/.test(details))
+    return ["คนเดินป่าช่วงหน้าฝน", "ถุงเท้ากันทากสำหรับคนเดินป่าหน้าฝน"];
+  if (/รองเท้า/.test(name) && /วิ่ง/.test(name))
+    return ["คนวิ่งออกกำลังกายหลังเลิกงาน", "รองเท้าวิ่งสำหรับคนที่ชอบวิ่งหลังเลิกงาน"];
+  if (/เสื้อเชิ้ต/.test(name))
+    return ["คนแต่งตัวไปประชุมที่ออฟฟิศ", "เสื้อเชิ้ตตัวนี้ลองจับคู่กับกางเกงผ้าในวันประชุม"];
+  if (/แก้วเก็บความเย็น/.test(name))
+    return ["คนจิบกาแฟเย็นระหว่างทำงาน", "แก้วเก็บความเย็นสำหรับคนจิบกาแฟที่โต๊ะทำงาน"];
+  return ["เลือกจากชนิดสินค้า จุดขาย และภาพอ้างอิง", ""];
 }
 
 function buildPromoBannerOverlayDirection(settings = {}, { isVideo = false } = {}) {
@@ -2446,10 +2425,12 @@ Keep original product lettering/language/layout; preserve unclear marks without 
   const spokenTypeRule = !isMusicOnlyMode(resolveAutoSettings(productInfo, settings).audioMode)
     ? `SPOKEN PRODUCT TYPE: Analyze this authoritative product title: ${JSON.stringify(spokenTitle)}. Prioritize the title over conflicting category. Thai type once; omit if unclear.`
     : "";
-  const exactThaiVoiceoverScript = !musicOnlyAudio && !isMeta
-    ? `EXACT THAI VOICEOVER SCRIPT (ต้องพูดประโยคภาษาไทยนี้ชัดเจน ห้ามใส่แต่เพลง ห้ามเงียบ): "${buildDefaultThaiVoiceoverLine(productInfo, settings, autoForVideo)}"`
+  const [audience, example] = reviewAudience(productInfo);
+  const audienceRule = musicOnlyAudio ? "" : `\nREVIEW AUDIENCE: ${audience}. พูดกับคนกลุ่มเดียวผ่านสถานการณ์เฉพาะที่เขาเจอ เชื่อมคุณสมบัติที่ยืนยันได้หนึ่งข้อกับการใช้งานนั้นในประโยคเดียว ไม่เรียกผู้ชมกว้าง ๆ ไม่เดาอายุ เพศ หรือรายได้ ถ้าผู้ใช้ระบุกลุ่มเป้าหมายให้ยึดตามนั้น`;
+  const exactThaiVoiceoverScript = !musicOnlyAudio && !isMeta && example && !customInstructionsDirection && !settings.clipText
+    ? `EXACT THAI VOICEOVER SCRIPT (พูดเฉพาะประโยคนี้): "${example}${autoForVideo.presenter === "man" ? "ครับ" : "ค่ะ"}"`
     : "";
-  const audioRules = `${NO_SPOKEN_GREETING_DIRECTION}${isMeta && !musicOnlyAudio && productInfo.highlights ? `\nPRODUCT DETAILS (context only): ${compactPromptText(stripPriceText(sanitizePolicySensitiveText(String(productInfo.highlights))), 220)}` : ""}${exactThaiVoiceoverScript ? `\n${exactThaiVoiceoverScript}` : ""}${productFocus ? `\n${productFocus}` : ""}
+  const audioRules = `${NO_SPOKEN_GREETING_DIRECTION}${audienceRule}${!musicOnlyAudio && productInfo.highlights ? `\nPRODUCT DETAILS (context only): ${compactPromptText(stripPriceText(sanitizePolicySensitiveText(String(productInfo.highlights))), 220)}` : ""}${exactThaiVoiceoverScript ? `\n${exactThaiVoiceoverScript}` : ""}${productFocus ? `\n${productFocus}` : ""}
 SPOKEN CONTENT: Never mention price, cost, currency, discounts, sales, or price comparisons, even when present in the title, reference image, metadata, or suggested hook; never guess or say Thai price phrases (ราคา, บาท, หลักสิบ/หลักร้อย, ราคาเบาๆ, ลดราคา, โปรโมชั่น) or read price tags from the image. Never mention warranty, guarantees, shipping, delivery, or dispatch; speak only about the product.
 ${isMeta ? META_THAI_VOICE_DIRECTION : THAI_VOICE_DIRECTION}${spokenTypeRule ? `\n${spokenTypeRule}` : ""}
 SPEECH TIMING: Plan one complete Thai thought, at most ${isMeta ? 18 : syllableBudget} spoken syllables total. Start by 0.5s; finish every sentence by ${isMeta ? 8 : speechEnd}s. Shorten details; never speed up, trail off, or start unfinished sentences. SINGLE AUDIO TAKE: Speak one sentence once across the whole clip. Scene cuts change visuals only; never restart narration, repeat words/phrases, echo, stutter, or repeat the hook or product type. After the sentence ends, stay silent. Final 1s: silent steady product view. Overrides scene narration; music-only clips remain without speech.${continuousSpeechRule}`;
