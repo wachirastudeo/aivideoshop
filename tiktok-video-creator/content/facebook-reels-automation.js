@@ -292,42 +292,60 @@ async function attachFacebookAffiliateProduct({ productUrl = "", productName = "
     assertNotStopped();
 
     // รอช่องกรอก URL ในหน้าต่าง "เพิ่มสินค้าแอฟฟิลิเอต"
-    let urlInput = await waitFor(findAffiliateUrlInput, 12000,
+    let urlInput = await waitFor(() => findAffiliateUrlInput(cleanUrl), 12000,
       "ไม่พบช่องกรอก URL ในหน้าต่างเพิ่มสินค้าแอฟฟิลิเอต");
     // Facebook may replace the input when validating the link.
     for (let attempt = 0; attempt < 3; attempt++) {
       assertNotStopped();
       const previous = urlInput;
-      if (urlInput && (attempt > 0 || getEditableText(urlInput) !== cleanUrl)) {
+      const alreadyFilled = getEditableText(urlInput) === cleanUrl;
+      if (urlInput && getEditableText(urlInput) !== cleanUrl && !urlInput.readOnly && isElementEnabled(urlInput)) {
         await fillFacebookTextInput(urlInput, cleanUrl);
         if (urlInput.isConnected) urlInput.blur();
       }
       await sleep(700);
-      urlInput = findAffiliateUrlInput();
-      if (getEditableText(urlInput) === cleanUrl && (urlInput === previous || findAffiliateSaveButton(urlInput))) break;
+      urlInput = findAffiliateUrlInput(cleanUrl);
+      if (getEditableText(urlInput) === cleanUrl) {
+        if (alreadyFilled || urlInput === previous || findAffiliateSaveButton(urlInput)) break;
+        if (!urlInput.readOnly && isElementEnabled(urlInput)) urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     }
     if (getEditableText(urlInput) !== cleanUrl) {
       throw new Error("กรอก URL สินค้าไม่สำเร็จ กรุณาตรวจสอบช่อง URL ใน Facebook");
     }
 
-    // กรอก "ชื่อลิงก์ (ระบุหรือไม่ก็ได้)" ถ้ามีชื่อสินค้าและเจอช่อง
-    const cleanTitle = String(productName || "").trim().slice(0, 60);
-    if (cleanTitle) {
-      const titleInput = findAffiliateTitleInput(urlInput);
-      if (titleInput) {
-        logFb(`กำลังกรอกชื่อลิงก์สินค้า: ${cleanTitle}`);
-        await fillFacebookTextInput(titleInput, cleanTitle);
-        await sleep(500);
+    const cleanTitle = String(productName || "").trim().slice(0, 60).trim();
+    if (!cleanTitle) throw new Error("ไม่มีชื่อสินค้า หยุดก่อนบันทึกลิงก์ Facebook");
+    const currentTitle = () => {
+      const current = findAffiliateUrlInput(cleanUrl);
+      return current && findAffiliateTitleInput(current);
+    };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      assertNotStopped();
+      const field = await waitFor(currentTitle, 6000, "ไม่พบช่องชื่อลิงก์สินค้าใน Facebook");
+      if (getEditableText(field) !== cleanTitle) {
+        await fillFacebookTextInput(field, cleanTitle);
+        if (field.isConnected) field.blur();
       }
+      await sleep(500);
+      if (getEditableText(currentTitle()) === cleanTitle) break;
+    }
+    if (getEditableText(currentTitle()) !== cleanTitle) {
+      throw new Error("กรอกชื่อสินค้าไม่สำเร็จ หยุดก่อนบันทึกลิงก์ Facebook");
     }
 
     // รอปุ่ม "บันทึก / Save" ในหน้าต่างเพิ่มสินค้าแอฟฟิลิเอตเปิดใช้งาน แล้วกด
     const saveBtn = await waitFor(
       () => {
-        const current = findAffiliateUrlInput();
+        const current = findAffiliateUrlInput(cleanUrl);
         if (!current || getEditableText(current) !== cleanUrl) return false;
         const save = findAffiliateSaveButton(current);
-        if (save) return save;
+        if (save) {
+          if (getEditableText(findAffiliateTitleInput(current)) !== cleanTitle) {
+            throw new Error("ชื่อสินค้าเปลี่ยนก่อนบันทึก หยุดโพสต์ Facebook");
+          }
+          return save;
+        }
         const modal = current.closest('[role="dialog"]') || findAffiliateModalRoot();
         if (modal !== document && /โดเมนที่ได้รับการอนุมัติ|approved domains/i.test(modal.innerText)) {
           throw new Error("Facebook ไม่รับโดเมน " + new URL(cleanUrl).hostname +
@@ -345,7 +363,7 @@ async function attachFacebookAffiliateProduct({ productUrl = "", productName = "
 
     // รอให้หน้าต่างเพิ่มสินค้าแอฟฟิลิเอตปิดกลับไปหน้าใส่แคปชั่น
     await waitFor(
-      () => !findAffiliateUrlInput() && !isElementVisible(saveBtn),
+      () => !findAffiliateUrlInput(cleanUrl) && !isElementVisible(saveBtn),
       10000,
       "Facebook ยังไม่ปิดหน้าต่างบันทึกลิงก์สินค้า"
     );
@@ -440,7 +458,19 @@ function affiliateFieldKind(el) {
   return "";
 }
 
-function findAffiliateUrlInput() {
+function findAffiliateUrlInput(expectedUrl = "") {
+  // Facebook can populate the product link from the caption before the form opens.
+  // Read the existing value even when the field is locked during validation.
+  if (expectedUrl) {
+    for (const field of document.querySelectorAll('input:not([type="hidden"]), textarea, [role="textbox"]')) {
+      if (!isElementVisible(field) || getEditableText(field) !== expectedUrl) continue;
+      const dialog = field.closest('[role="dialog"]');
+      if (!dialog || !/เพิ่มลิงก์สินค้า|เพิ่มสินค้าแอฟฟิลิเอต|add product link|add affiliate/i.test(dialog.innerText)) continue;
+      if (affiliateFieldKind(field) === "title" || field.type === "search") continue;
+      if (field.isContentEditable && affiliateFieldKind(field) !== "url") continue;
+      return field;
+    }
+  }
   const root = findAffiliateModalRoot();
   const inputs = getAffiliateEditableCandidates(root);
   const explicit = inputs.find(el => affiliateFieldKind(el) === "url");
@@ -460,7 +490,7 @@ function findAffiliateTitleInput(urlInput) {
 function findAffiliateSaveButton(urlInput) {
   const root = urlInput?.closest('[role="dialog"]') || findAffiliateModalRoot();
   const targets = FB_BUTTON_LABELS.save.map((t) => t.toLowerCase());
-  const candidates = Array.from(root.querySelectorAll('div[role="button"], button'))
+  const candidates = Array.from(root.querySelectorAll('[role="button"], button'))
     .filter((el) => isElementVisible(el) && isElementEnabled(el));
 
   for (const el of candidates) {

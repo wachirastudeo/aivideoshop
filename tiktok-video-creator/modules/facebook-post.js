@@ -203,8 +203,8 @@ export function buildFacebookAffiliateLinkTitle(productInfo = {}, postDefaults =
   if (customTitle) return customTitle.slice(0, 60);
 
   const raw = String(
-    productInfo.name ||
     productInfo.originalName ||
+    productInfo.name ||
     productInfo.rawProduct?.title ||
     productInfo.rawProduct?.product_name ||
     ""
@@ -215,7 +215,7 @@ export function buildFacebookAffiliateLinkTitle(productInfo = {}, postDefaults =
   let cleaned = raw
     .replace(/\[[^\]]*]/g, " ")
     .replace(/【[^】]*】/g, " ")
-    .replace(/[（(][^）)]*[）)]/g, " ")
+    .replace(/[（(]([^）)]*)[）)]/g, " $1 ")
     .replace(/(?:พร้อมส่ง|ส่งฟรี|ส่งไว|เก็บเงินปลายทาง|ราคาถูก|ลดราคา|ของแท้\s*100%|โค้ดลด|จัดส่งด่วน|มีประกัน|🔥|⭐|✨|💥|✅|❗|‼️)/gi, " ")
     .replace(/[|/\\•·]+/g, " ")
     .replace(/\s+/g, " ")
