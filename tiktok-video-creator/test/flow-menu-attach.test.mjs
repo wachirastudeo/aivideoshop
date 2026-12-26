@@ -20,7 +20,7 @@ test("Flow's Start picker selects the exact upload inside its asset list", async
 });
 
 test("Flow's Start picker follows the current project after same-document navigation", async () => {
-  const source = await readFile(new URL("../background.js", import.meta.url), "utf8");
+  const source = (await readFile(new URL("../background.js", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
   const body = source.match(/async function attachFlowStartFrame\([\s\S]*?\n}\n/)[0];
   const isProject = source.match(/function isFlowProjectUrl\([\s\S]*?\n}\n/)[0];
   const chrome = { tabs: { get: async () => ({ url: "https://flow.google.com/u/4/project/current" }) } };

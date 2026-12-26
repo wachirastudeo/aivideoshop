@@ -198,7 +198,7 @@ export async function initCustomTab(injectedHelpers) {
   setValue("custom-audio-mode", customSettings.audioMode || "voiceover");
   setValue(
     "custom-video-model",
-    customSettings.videoModel || syncSettings.flow?.videoModel || "veo-3.1-lite-low-priority"
+    (customSettings.videoModel === "omni-flash" ? "omni-flash" : (syncSettings.flow?.videoModel === "omni-flash" ? "omni-flash" : "veo-3.1-lite"))
   );
   setValue("custom-flow-story-parts", flowStoryPartCount(customSettings.flowStoryParts));
   refreshCustomFlowLength(customSettings.duration);
@@ -486,7 +486,7 @@ async function startPipeline() {
         flowStoryParts: getValue("custom-flow-story-parts"),
         flowStoryScript: prompt,
         onStoryProgress: message => { if (statusEl) statusEl.textContent = `${loopPrefix}${message}`; },
-        imageModel: "nano-banana-pro",
+        imageModel: "nano-banana-3",
         videoModel: videoModel,
         imageCount: 1,
         videoCount: 1,

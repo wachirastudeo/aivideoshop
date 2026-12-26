@@ -298,41 +298,27 @@
         </div>
 
         <div class="field">
-          <span class="field__label">Video Model (Veo)</span>
+          <span class="field__label">Video Model (Veo / Omni)</span>
           <div class="flow-model-grid" id="video-model-grid">
-            <label class="flow-model-card" data-model="veo-3.1-fast">
-              <input type="radio" name="flow-video-model" value="veo-3.1-fast">
-              <strong>Veo 3.1 — Fast</strong>
-              <span>สมดุลระหว่างความเร็วและคุณภาพ (แนะนำ)</span>
-            </label>
-            <label class="flow-model-card" data-model="veo-3.1-quality">
-              <input type="radio" name="flow-video-model" value="veo-3.1-quality">
-              <strong>Veo 3.1 — Quality</strong>
-              <span>คุณภาพสูงสุด ใช้เวลานานกว่า</span>
-            </label>
-            <label class="flow-model-card" data-model="veo-3.1-lite">
-              <input type="radio" name="flow-video-model" value="veo-3.1-lite">
-              <strong>Veo 3.1 — Lite</strong>
-              <span>เร็ว ประหยัดเครดิต เหมาะ batch</span>
-            </label>
-            <label class="flow-model-card selected" data-model="veo-3.1-lite-low-priority">
-              <input type="radio" name="flow-video-model" value="veo-3.1-lite-low-priority" checked>
-              <strong>Veo 3.1 — Lite [Lower Priority] ⭐</strong>
-              <span>0 เครดิต · Ultra plan · เหมาะ batch ใหญ่ไม่รีบ</span>
+            <label class="flow-model-card selected" data-model="veo-3.1-lite">
+              <input type="radio" name="flow-video-model" value="veo-3.1-lite" checked>
+              <strong>Veo 3.1 — Lite ⭐</strong>
+              <span>เร็ว ประหยัดเครดิต 8 วิ เหมาะ batch (แนะนำ)</span>
             </label>
             <label class="flow-model-card" data-model="omni-flash">
               <input type="radio" name="flow-video-model" value="omni-flash">
-              <strong>Omni Flash</strong>
-              <span>โมเดลใหม่ล่าสุด ความเร็วสูงมาก</span>
+              <strong>Omni 1.2 Flash</strong>
+              <span>โมเดลใหม่ ความเร็วสูง รองรับ 8–10 วิ</span>
             </label>
           </div>
         </div>
 
         <div class="field">
-          <span class="field__label">Image Model (Banana)</span>
+          <span class="field__label">Image Model (Nano Banana)</span>
           <select id="flow-image-model" class="select">
-            <option value="nano-banana-pro">Nano Banana Pro (แนะนำ)</option>
-            <option value="nano-banana-2">Nano Banana 2</option>
+            <option value="nano-banana-3" selected>Nano Banana 3 (ใหม่/แนะนำ)</option>
+            <option value="nano-banana-2.1">Nano Banana 2.1</option>
+            <option value="nano-banana-2-lite">Nano Banana 2 Lite</option>
           </select>
         </div>
 

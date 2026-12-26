@@ -187,6 +187,12 @@ async function handleFacebookReelUpload(payload = {}) {
     }
     assertNotStopped();
 
+    // 3.2 บนหน้า facebook.com/reels/create แบบ 2 ขั้นตอน (แก้ไข › การตั้งค่า):
+    // ช่องแคปชั่นอยู่ในขั้น "แก้ไข" ส่วนปุ่ม "เพิ่มสินค้า" / "กำหนดเวลา" / "โพสต์" อยู่ในขั้น "การตั้งค่า"
+    // ถ้ายังมีปุ่ม "ถัดไป / Next" และยังไม่เห็นปุ่ม "เพิ่มสินค้า" หรือ "โพสต์" ให้กด "ถัดไป" เข้าสู่ขั้นการตั้งค่าก่อน
+    await advanceToReelsSettingsStep(Boolean(productUrl));
+    assertNotStopped();
+
     // 3.5 กดปุ่ม "เพิ่มสินค้า" (เพิ่มสินค้าแอฟฟิลิเอต) และใส่ลิงก์ Shopee + ชื่อลิงก์ → กด "บันทึก"
     if (productUrl) {
       await attachFacebookAffiliateProduct({ productUrl, productName });
@@ -202,17 +208,29 @@ async function handleFacebookReelUpload(payload = {}) {
     }
     assertNotStopped();
 
-    // 4. รอปุ่ม Publish / Share / โพสต์ / กำหนดเวลา พร้อมใช้งาน แล้วกดส่ง
-    logFb("กำลังรอปุ่มเผยแพร่ (Publish / Share) พร้อมใช้งาน...");
+    // 4. รอปุ่ม โพสต์ / กำหนดเวลา / Publish พร้อมใช้งาน แล้วกดส่ง
+    logFb("กำลังรอปุ่มโพสต์/กำหนดเวลา (Post / Schedule / Publish) พร้อมใช้งาน...");
+    // Some layouts return to an intermediate step after saving the product.
+    let advanced = false;
     const publishBtn = await waitFor(
-      () => findEnabledButtonByLabels(FB_BUTTON_LABELS.publish),
+      () => {
+        const next = findWizardNext();
+        if (!advanced && next && reelComposerRoot() !== document) {
+          advanced = true;
+          logFb("กดถัดไปหลังบันทึกสินค้าเพื่อเปิดหน้าโพสต์");
+          next.click();
+          return null;
+        }
+        return findReelPublishButton(isScheduled);
+      },
       90000,
-      "ปุ่มเผยแพร่ (Publish/Share) ของ Facebook Reels ไม่พร้อมใช้งาน"
+      "ปุ่มโพสต์/กำหนดเวลา ของ Facebook Reels ไม่พร้อมใช้งาน"
     );
     assertNotStopped();
 
-    logFb(`กำลังกดปุ่มเผยแพร่: "${getElementLabel(publishBtn)}"`);
-    await clickElementReliably(publishBtn);
+    logFb("กดเผยแพร่ Facebook Reels แล้วรอผล");
+    publishBtn.scrollIntoView({ block: "center" });
+    publishBtn.click();
 
     // 5. รอให้การส่งโพสต์เสร็จ (URL เปลี่ยน หรือขึ้นข้อความประมวลผล/เผยแพร่สำเร็จ)
     const publishedInfo = await waitForReelSubmission(90000);
@@ -248,7 +266,7 @@ async function advanceReelsWizardToCaptionStep() {
 
     // รอปุ่ม Next / ถัดไป ที่เปิดใช้งาน (วิดีโออาจใช้เวลาโหลด/ประมวลผลก่อน)
     const nextBtn = await waitFor(
-      () => findCaptionEditor() || findEnabledButtonByLabels(FB_BUTTON_LABELS.next),
+      () => findCaptionEditor() || findWizardNext(),
       step === 0 ? 60000 : 20000,
       null
     );
@@ -268,6 +286,40 @@ async function advanceReelsWizardToCaptionStep() {
     await clickElementReliably(nextBtn);
     await sleep(2200);
   }
+}
+
+function reelComposerRoot() {
+  const dialogs = [...document.querySelectorAll('[role="dialog"]')].filter(isElementVisible);
+  return dialogs.reverse().find(el => /reels?|คลิป|เพิ่มสินค้า|add products?/i.test(
+    (el.getAttribute("aria-label") || "") + " " + el.innerText
+  )) || dialogs[0] || document;
+}
+
+function findWizardNext() {
+  return [...reelComposerRoot().querySelectorAll('button, [role="button"]')].find(el =>
+    isElementVisible(el) && !el.disabled && el.getAttribute("aria-disabled") !== "true" &&
+    FB_BUTTON_LABELS.next.includes(getElementLabel(el).toLowerCase())
+  );
+}
+
+async function advanceToReelsSettingsStep(needsProduct) {
+  const deadline = Date.now() + 30000;
+  let clicks = 0;
+  while (Date.now() < deadline) {
+    assertNotStopped();
+    if (findAddProductRow()) return;
+    const next = findWizardNext();
+    if (next && clicks < 3) {
+      logFb("กดถัดไปเพื่อเปิดการตั้งค่า Reels");
+      await clickElementReliably(next);
+      clicks++;
+      await sleep(2200);
+      continue;
+    }
+    if (!needsProduct && !next && (findReelPublishButton(false) || findReelPublishButton(true))) return;
+    await sleep(500);
+  }
+  if (findWizardNext()) throw new Error("Facebook ยังอยู่หน้าแก้ไขคลิป กดถัดไปไม่สำเร็จ");
 }
 
 async function attachFacebookAffiliateProduct({ productUrl = "", productName = "" } = {}) {
@@ -353,9 +405,12 @@ async function attachFacebookAffiliateProduct({ productUrl = "", productName = "
         }
         return false;
       },
-      10000,
-      "ปุ่ม 'บันทึก' ในหน้าต่างเพิ่มสินค้าแอฟฟิลิเอตไม่เปิดใช้งาน (ตรวจสอบรูปแบบลิงก์ URL)"
+      7000,
+      null
     );
+    assertNotStopped();
+
+    if (!saveBtn) throw new Error("Facebook ไม่เปิดให้บันทึกลิงก์สินค้า จึงหยุดก่อนโพสต์");
     assertNotStopped();
 
     logFb(`กำลังกดปุ่ม "${getElementLabel(saveBtn)}" เพื่อบันทึกลิงก์สินค้าแอฟฟิลิเอต...`);
@@ -363,7 +418,7 @@ async function attachFacebookAffiliateProduct({ productUrl = "", productName = "
 
     // รอให้หน้าต่างเพิ่มสินค้าแอฟฟิลิเอตปิดกลับไปหน้าใส่แคปชั่น
     await waitFor(
-      () => !findAffiliateUrlInput(cleanUrl) && !isElementVisible(saveBtn),
+      () => !isElementVisible(saveBtn) && !isElementVisible(urlInput),
       10000,
       "Facebook ยังไม่ปิดหน้าต่างบันทึกลิงก์สินค้า"
     );
@@ -379,21 +434,14 @@ async function attachFacebookAffiliateProduct({ productUrl = "", productName = "
 
 function findAddProductRow() {
   const targets = FB_BUTTON_LABELS.addProduct.map((t) => t.toLowerCase());
-  const candidates = Array.from(document.querySelectorAll('div[role="button"], button, a[role="button"]'))
-    .filter((el) => isElementVisible(el) && isElementEnabled(el));
-
-  // 1. ตรงตัวเป๊ะ
-  for (const el of candidates) {
-    const label = getElementLabel(el).toLowerCase();
-    if (targets.includes(label)) return el;
-  }
-  // 2. แถวเมนูที่มีข้อความขึ้นต้นด้วย "เพิ่มสินค้า" / "add products" (เช่น "เพิ่มสินค้า เพิ่มสินค้าลงในคลิป Reels ของคุณ...")
-  for (const el of candidates) {
-    const label = getElementLabel(el).toLowerCase();
-    if (!label || label.length > 220) continue;
-    if (targets.some((t) => label.startsWith(t) || label.includes(t))) {
-      return el;
-    }
+  const root = reelComposerRoot();
+  const rows = root.querySelectorAll('button, [role="button"], [role="menuitem"], [role="option"], [role="link"], a, [tabindex]');
+  for (const el of rows) {
+    if (!isElementVisible(el) || el.disabled || el.getAttribute("aria-disabled") === "true") continue;
+    const labels = [getElementLabel(el), el.innerText].map(value =>
+      (value || "").replace(/[\u200b-\u200f]/g, "").replace(/\s+/g, " ").trim().toLowerCase()
+    );
+    if (labels.some(label => label.length < 220 && targets.some(t => label.startsWith(t)))) return el;
   }
   return null;
 }
@@ -872,7 +920,7 @@ async function waitForReelSubmission(timeoutMs = 90000) {
     }
 
     // กรณี 3: ช่องแคปชั่นและปุ่ม Publish หายไปจาก DOM
-    if (!findCaptionEditor() && !findButtonByLabels(FB_BUTTON_LABELS.publish)) {
+    if (reelComposerRoot() === document && !findCaptionEditor() && !findReelPublishButton(false) && !findReelPublishButton(true) && !findAddProductRow() && !findWizardNext()) {
       await sleep(1500);
       return { reason: "composer_closed", url: location.href };
     }
@@ -972,7 +1020,7 @@ function isFacebookLoginPage() {
 }
 
 function isElementVisible(el) {
-  if (!el || !el.isConnected) return false;
+  if (!el || !el.isConnected || el.closest('[inert], [aria-hidden="true"]')) return false;
   const style = window.getComputedStyle(el);
   if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
   const rect = el.getBoundingClientRect();
@@ -984,6 +1032,39 @@ function isElementEnabled(el) {
   if (el.disabled) return false;
   if (el.getAttribute("aria-disabled") === "true") return false;
   return true;
+}
+
+function findReelPublishButton(isScheduled = false) {
+  if (findWizardNext()) return null;
+  const exactTargets = isScheduled
+    ? ["กำหนดเวลา", "schedule", "โพสต์", "post", "เผยแพร่", "publish"]
+    : ["โพสต์", "post", "เผยแพร่", "publish", "โพสต์คลิป reels", "โพสต์คลิป reel", "โพสต์เลย", "post reel", "publish reel", "share now", "แชร์เลย", "แชร์คลิป reels", "share reel", "แชร์", "share"];
+
+  const forbidden = /แชร์ไปยัง|share to|ตัวเลือกการกำหนดเวลา|กำหนดเวลาเป็นภายหลัง|scheduling options|schedule for later/i;
+  const candidates = Array.from(reelComposerRoot().querySelectorAll('[role="button"], button'))
+    .filter((el) => {
+      if (!isElementVisible(el) || !isElementEnabled(el)) return false;
+      const label = getElementLabel(el).toLowerCase();
+      if (!label || label.length > 30 || forbidden.test(label)) return false;
+      if (/^(share|แชร์)$/.test(label) && !el.closest('[role="dialog"]') && !findCaptionEditor() && !findAddProductRow()) return false;
+      return exactTargets.includes(label) || (reelComposerRoot() !== document && exactTargets.includes((el.innerText || "").trim().toLowerCase()));
+    });
+
+  if (!candidates.length) return null;
+
+  // ถ้ามีหลายปุ่ม (เช่น พื้นหลังมีปุ่ม "โพสต์" อยู่ด้วย) ให้เลือกปุ่มที่อยู่ใกล้ปุ่ม "บันทึก / Save" หรืออยู่ล่างสุดของหน้าต่าง Reels
+  const nearSave = candidates.find((el) => {
+    const parentText = (el.parentElement?.parentElement?.innerText || "").toLowerCase();
+    return /\bsave\b|บันทึก/.test(parentText);
+  });
+  if (nearSave) return nearSave;
+
+  // เรียงตามลำดับความสำคัญของ label แล้วเลือกตัวท้ายสุดใน DOM (modal ปัจจุบัน)
+  for (const target of exactTargets) {
+    const matched = candidates.filter((el) => getElementLabel(el).toLowerCase() === target);
+    if (matched.length > 0) return matched[matched.length - 1];
+  }
+  return candidates[candidates.length - 1];
 }
 
 function getElementLabel(el) {
@@ -1041,7 +1122,7 @@ function findEnabledButtonByLabels(labels) {
 
 function findCaptionEditor() {
   const candidates = Array.from(
-    document.querySelectorAll('div[role="textbox"][contenteditable="true"], textarea, div[contenteditable="true"]')
+    reelComposerRoot().querySelectorAll('div[role="textbox"][contenteditable="true"], textarea, div[contenteditable="true"]')
   ).filter(isElementVisible);
 
   for (const el of candidates) {

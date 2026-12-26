@@ -1277,6 +1277,49 @@ function reviewAudience(product) {
   return ["เลือกจากชนิดสินค้า จุดขาย และภาพอ้างอิง", ""];
 }
 
+export function buildFallbackThaiProductSpeechLine(productInfo = {}, spokenTitle = "") {
+  const rawTitle = String(spokenTitle || getVisualProductName(productInfo) || productInfo.name || "").trim();
+  if (!rawTitle) return "";
+
+  const cleanBase = stripPriceText(sanitizePolicySensitiveText(rawTitle))
+    .replace(/\[[^\]]*]/g, " ")
+    .replace(/【[^】]*】/g, " ")
+    .replace(/[（(][^）)]*[）)]/g, " ")
+    .replace(/(?:พร้อมส่ง|ส่งฟรี|ส่งไว|เก็บเงินปลายทาง|ราคาถูก|ลดราคา|ของแท้\s*100%|โค้ดลด|จัดส่งด่วน|มีประกัน|โปรโมชั่น|ขายดี|ราคาส่ง|ทุกเพศ|ทุกวัย|สวัสดี|หวัดดี|สวัดดี|ดีจ้า)/gi, " ")
+    .replace(/\b[A-Za-z0-9][A-Za-z0-9._/-]{1,}\b/g, " ")
+    .replace(/[^\u0E00-\u0E7F\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const tokens = cleanBase.split(/\s+/).filter((t) => t.length >= 2);
+  if (!tokens.length) return "";
+
+  const productNoun = tokens[0].slice(0, 24);
+  const featureCandidates = [
+    ...tokens.slice(1),
+    ...String(productInfo.highlights || "")
+      .split(/[,;\n|]+/)
+      .map((s) => stripPriceText(sanitizePolicySensitiveText(s)).replace(/[^\u0E00-\u0E7F\s]/g, " ").replace(/\s+/g, " ").trim())
+      .filter(Boolean)
+  ];
+
+  const pickedFeatures = [];
+  const seen = new Set([productNoun]);
+  for (const rawFeat of featureCandidates) {
+    const feat = rawFeat.trim();
+    if (!feat || feat.length < 3 || feat.length > 22) continue;
+    if (seen.has(feat) || feat.includes(productNoun) || productNoun.includes(feat)) continue;
+    seen.add(feat);
+    pickedFeatures.push(feat);
+    if (pickedFeatures.length >= 2 || pickedFeatures.join(" ").length >= 24) break;
+  }
+
+  if (pickedFeatures.length > 0) {
+    return `${productNoun}ตัวนี้${pickedFeatures.join(" ")} ใช้งานสะดวกมาก`;
+  }
+  return `${productNoun}ตัวนี้ใช้งานง่าย ตอบโจทย์ในชีวิตประจำวันมาก`;
+}
+
 function buildPromoBannerOverlayDirection(settings = {}, { isVideo = false } = {}) {
   const promoText = stripForbiddenVideoWords(sanitizeText(String(settings?.promotionText || "").trim()));
   const clipText = stripForbiddenVideoWords(sanitizeText(String(settings?.clipText || "").trim()));
@@ -2427,8 +2470,10 @@ Keep original product lettering/language/layout; preserve unclear marks without 
     : "";
   const [audience, example] = reviewAudience(productInfo);
   const audienceRule = musicOnlyAudio ? "" : `\nREVIEW AUDIENCE: ${audience}. พูดกับคนกลุ่มเดียวผ่านสถานการณ์เฉพาะที่เขาเจอ เชื่อมคุณสมบัติที่ยืนยันได้หนึ่งข้อกับการใช้งานนั้นในประโยคเดียว ไม่เรียกผู้ชมกว้าง ๆ ไม่เดาอายุ เพศ หรือรายได้ ถ้าผู้ใช้ระบุกลุ่มเป้าหมายให้ยึดตามนั้น`;
-  const exactThaiVoiceoverScript = !musicOnlyAudio && !isMeta && example && !customInstructionsDirection && !settings.clipText
-    ? `EXACT THAI VOICEOVER SCRIPT (พูดเฉพาะประโยคนี้): "${example}${autoForVideo.presenter === "man" ? "ครับ" : "ค่ะ"}"`
+  const isChildPresenterForSpeech = ["baby", "toddler", "child", "older_child"].includes(autoForVideo.presenter);
+  const spokenLine = example || (isChildPresenterForSpeech ? "" : buildFallbackThaiProductSpeechLine(productInfo, spokenTitle));
+  const exactThaiVoiceoverScript = !musicOnlyAudio && !isMeta && spokenLine && !customInstructionsDirection && !settings.clipText
+    ? `EXACT THAI VOICEOVER SCRIPT (พูดเฉพาะประโยคนี้): "${spokenLine}${autoForVideo.presenter === "man" ? "ครับ" : "ค่ะ"}"`
     : "";
   const audioRules = `${NO_SPOKEN_GREETING_DIRECTION}${audienceRule}${!musicOnlyAudio && productInfo.highlights ? `\nPRODUCT DETAILS (context only): ${compactPromptText(stripPriceText(sanitizePolicySensitiveText(String(productInfo.highlights))), 220)}` : ""}${exactThaiVoiceoverScript ? `\n${exactThaiVoiceoverScript}` : ""}${productFocus ? `\n${productFocus}` : ""}
 SPOKEN CONTENT: Never mention price, cost, currency, discounts, sales, or price comparisons, even when present in the title, reference image, metadata, or suggested hook; never guess or say Thai price phrases (ราคา, บาท, หลักสิบ/หลักร้อย, ราคาเบาๆ, ลดราคา, โปรโมชั่น) or read price tags from the image. Never mention warranty, guarantees, shipping, delivery, or dispatch; speak only about the product.

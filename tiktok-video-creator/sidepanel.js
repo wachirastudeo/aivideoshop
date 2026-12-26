@@ -65,7 +65,7 @@ export async function logActivity(message, type = "info") {
 
 // รับ log ละเอียดจาก content/background (TikTok automation) มาแสดงในแผงสถานะ
 chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type === "TIKTOK_STUDIO_LOG" && message.message) {
+  if (["TIKTOK_STUDIO_LOG", "FACEBOOK_REELS_LOG"].includes(message?.type) && message.message) {
     logActivity(message.message, "info").catch(() => {});
     return false;
   }

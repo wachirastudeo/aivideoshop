@@ -50,8 +50,8 @@ export async function initVideoTab(injectedHelpers) {
     audioMode: savedOptions.defaultAudioMode || "voiceover",
     voiceTone: savedOptions.defaultVoiceTone || "Auto",
     language: savedOptions.defaultLanguage || "ไทย",
-    imageModel: savedOptions.flow?.imageModel || "nano-banana-pro",
-    videoModel: savedOptions.flow?.videoModel || "veo-3.1-lite-low-priority",
+    imageModel: normalizeFlowImageModel(savedOptions.flow?.imageModel),
+    videoModel: normalizeFlowVideoModel(savedOptions.flow?.videoModel),
     imageCount: savedOptions.flow?.imageCount || 1,
     videoCount: savedOptions.flow?.videoCount || 1,
     postAction: savedOptions.postDefaults?.afterCreateAction || "post",
@@ -340,8 +340,8 @@ function normalizeSettings(value) {
     firstSceneNoPeople: configuredVideoStyle === "fashion-selfie" ? false : (value.firstSceneNoPeople === true || value.firstSceneNoPeople === "true"),
     pacing: value.pacing || 2,
     transition: value.transition || "Auto",
-    imageModel: value.imageModel || "nano-banana-pro",
-    videoModel: value.videoModel || "veo-3.1-lite-low-priority",
+    imageModel: normalizeFlowImageModel(value.imageModel),
+    videoModel: normalizeFlowVideoModel(value.videoModel),
     generationProvider: value.generationProvider === "meta-ai" ? "meta-ai" : (value.generationProvider || "google-flow"),
     metaMultiScene: value.metaMultiScene !== false && value.metaMultiScene !== "false",
     metaVideoParts: value.metaVideoParts || "1",
@@ -364,6 +364,17 @@ function normalizeSettings(value) {
     postDelayMax: Math.max(normalizePostDelay(value.postDelayMin, 10), normalizePostDelay(value.postDelayMax, 12)),
     modelRefImage: value.modelRefImage || ""
   };
+}
+
+function normalizeFlowImageModel(model) {
+  if (model === "nano-banana-2.1" || model === "nano-banana-2-lite" || model === "nano-banana-3") return model;
+  if (model === "nano-banana-2") return "nano-banana-2.1";
+  return "nano-banana-3";
+}
+
+function normalizeFlowVideoModel(model) {
+  if (model === "omni-flash" || model === "veo-3.1-lite") return model;
+  return "veo-3.1-lite";
 }
 
 function syncScheduleTimeVisibility() {
@@ -484,7 +495,7 @@ function renderPills(rootId, values, activeValue, onSelect) {
 }
 
 function renderQueue() {
-  productQueue = normalizeProductQueue(productQueue);
+  // Keep the same objects while async generation and posting update the queue.
   const queueCount = document.querySelector("#queue-count");
   const readyCount = document.querySelector("#ready-count");
   if (queueCount) queueCount.textContent = productQueue.length;
@@ -610,6 +621,7 @@ function productMarkup(p, index) {
           <h3>${escapeHtml(p.name || "ไม่มีชื่อสินค้า")}</h3>
           <span class="badge ${status.className}">${status.label}</span>
         </div>
+        <button class="batch-run-one" type="button">เริ่มเฉพาะสินค้านี้</button>
         <button class="icon-button batch-remove" type="button" title="ลบออกจากคิว" aria-label="ลบออกจากคิว">${xIcon()}</button>
       </header>
 
@@ -705,7 +717,7 @@ function bindBatchEvents() {
 
     const header = item.querySelector(".flow-job__header");
     header?.addEventListener("click", (e) => {
-      if (e.target.closest(".batch-remove")) return;
+      if (e.target.closest(".batch-remove, .batch-run-one")) return;
 
       const nextCollapsed = !item.classList.contains("is-collapsed");
       item.classList.toggle("is-collapsed", nextCollapsed);
@@ -800,6 +812,7 @@ function bindBatchEvents() {
     item.querySelector(".batch-copy")?.addEventListener("click", () => copyPrompts(item));
     item.querySelector(".batch-stop")?.addEventListener("click", () => handleStop(p));
     item.querySelector(".batch-upload-approved")?.addEventListener("change", (e) => handleUploadApproved(e, p));
+    item.querySelector(".batch-run-one")?.addEventListener("click", () => processQueue(p));
     item.querySelector(".batch-remove")?.addEventListener("click", () => {
       productQueue.splice(idx, 1);
       renderQueue();
@@ -924,7 +937,7 @@ async function launchFlow(phase, product) {
   }
 }
 
-async function processQueue() {
+async function processQueue(onlyProduct = null) {
   if (isProcessing) return;
   if (productQueue.length === 0) {
     helpers.showStatus("ยังไม่มีสินค้าในคิว", "error");
@@ -954,6 +967,7 @@ async function processQueue() {
     for (let queueAttempt = 1; queueAttempt <= QUEUE_MAX_ATTEMPTS; queueAttempt += 1) {
     for (let i = 0; i < productQueue.length; i += 1) {
     if (stopRequested) break;
+    if (onlyProduct && productQueue[i] !== onlyProduct) continue;
     if (queueAttempt > 1 && !failedIndexes.has(i)) continue;
     if (incompleteStories.has(i)) continue;
     const product = productQueue[i];
@@ -1149,7 +1163,7 @@ async function processQueue() {
       failedIndexes.delete(i);
       processedCount += 1;
       // ถ้ามีสินค้าถัดไปในคิว ให้หน่วงเวลาสุ่ม หรือพักเบรกหากครบ 10 รายการ
-      if (i < productQueue.length - 1) {
+      if (!onlyProduct && i < productQueue.length - 1) {
         const hasNextPending = productQueue.slice(i + 1).some(p => p.status !== "done");
         if (hasNextPending) {
           if (postedNow) {
@@ -1243,6 +1257,7 @@ async function retryPostStep(label, task) {
       return await runInterruptibly(task);
     } catch (error) {
       if (stopRequested || error?.code === "STOP_REQUESTED") throw error;
+      if (error?.message?.includes("รอผลเผยแพร่ Facebook Reels")) throw error;
       lastError = error;
       if (attempt >= POST_RETRY_ATTEMPTS) break;
       helpers.logActivity?.(`${label}: ${error.message} — รอ 60 วินาทีแล้วลองใหม่`, "warning");

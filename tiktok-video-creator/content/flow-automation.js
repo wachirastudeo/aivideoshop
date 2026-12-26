@@ -370,9 +370,13 @@ function isVisible(el) {
 function findAction(labels) {
     const needles = labels.map(label => String(label).toLowerCase());
     const candidates = [...document.querySelectorAll("button,[role='button'],a,[tabindex],[aria-label]")]
-        .filter(isVisible)
+        .filter(el => {
+            if (!isVisible(el)) return false;
+            if (/^(MAIN|BODY|HTML|SECTION|NAV|HEADER|FOOTER|FORM|UL|OL|TABLE)$/.test(el.tagName)) return false;
+            return true;
+        })
         .map(el => ({ el, text: elementText(el).toLowerCase() }))
-        .filter(item => needles.some(needle => item.text.includes(needle)));
+        .filter(item => item.text.length > 0 && item.text.length <= 120 && needles.some(needle => item.text.includes(needle)));
     candidates.sort((a, b) => {
         const aButton = /^(BUTTON|A)$/.test(a.el.tagName) || a.el.getAttribute("role") === "button";
         const bButton = /^(BUTTON|A)$/.test(b.el.tagName) || b.el.getAttribute("role") === "button";
@@ -1212,32 +1216,47 @@ function watchNotice() {
 }
 
 // ── 1. ensureProjectPage ─────────────────────────────────────
+async function ensureProjectsTabSelected() {
+    const tabs = [...document.querySelectorAll('[role="tab"], button')].filter(isVisible);
+    const projectsTab = tabs.find(el => el.id?.endsWith("-tab-projects")) || tabs.find(el => /^(?:projects|โปรเจกต์|โปรเจ็กต์)$/i.test(elementText(el).trim()));
+    if (!projectsTab) return false;
+    if (projectsTab.getAttribute("aria-selected") === "true" || projectsTab.getAttribute("aria-pressed") === "true") {
+        return true;
+    }
+    log("สลับไปแท็บ Projects บนหน้า Google Flow...");
+    projectsTab.scrollIntoView({ block: "center", inline: "center" });
+    pointerClick(projectsTab);
+    await sleep(1200);
+    return true;
+}
+
 function findNewProjectButton() {
     const createLabels = [
-        "Create with Google Flow",
-        "Create with Flow",
-        "Try in Google Flow",
         "New project",
         "Create project",
         "Start a new project",
-        "Create",
-        "New",
+        "Create with Google Flow",
+        "Create with Flow",
+        "Try in Google Flow",
         "โปรเจ็กต์ใหม่",
+        "โปรเจกต์ใหม่",
         "สร้างโปรเจ็กต์",
-        "สร้าง"
+        "สร้างโปรเจกต์"
     ];
     
-    // 1. Try standard labels first
+    // 1. Try standard labels first (exact/specific labels so we don't click Quick Flows "Create Image"/"Create Video")
     let btn = findAction(createLabels);
     if (btn) return btn;
 
-    // 2. Try looking for any button/link/div with role="button" containing the word "project" or "new" or "สร้าง" and an "add" icon or "+"
-    const candidates = [...document.querySelectorAll("button, [role='button'], a, [tabindex]")]
+    // 2. Try looking for any button/link with role="button" containing "project" or "โปรเจ" and an "add" icon or "+"
+    const candidates = [...document.querySelectorAll("button, [role='button'], a")]
         .filter(isVisible);
 
     for (const el of candidates) {
         const text = elementText(el).toLowerCase();
-        const isProjectRelated = text.includes("project") || text.includes("flow") || text.includes("new") || text.includes("สร้าง") || text.includes("ใหม่");
+        if (!text || text.length > 80) continue;
+        if (/^(?:create image|create video|edit image|animate image|create character|upload|start generation)/.test(text)) continue;
+        const isProjectRelated = text.includes("project") || text.includes("โปรเจ");
         
         const icons = [...el.querySelectorAll("i, .google-symbols, .material-icons, .material-symbols-outlined, [class*='icon']")]
             .map(i => i.textContent.trim().toLowerCase());
@@ -1247,20 +1266,6 @@ function findNewProjectButton() {
 
         if (isProjectRelated && (hasAddIcon || hasPlusText)) {
             return el;
-        }
-    }
-
-    // 3. Fallback: find any visible button/link/div that has an "add" or "+" icon (not for upload)
-    for (const el of candidates) {
-        const icons = [...el.querySelectorAll("i, .google-symbols, .material-icons, .material-symbols-outlined, [class*='icon']")]
-            .map(i => i.textContent.trim().toLowerCase());
-        const hasAddIcon = icons.some(name => name === "add" || name === "create" || name === "plus" || name.includes("add"));
-        const hasPlusText = el.textContent.includes("+");
-        if (hasAddIcon || hasPlusText) {
-            const text = el.textContent.toLowerCase();
-            if (!text.includes("upload") && !text.includes("media") && !text.includes("drive")) {
-                return el;
-            }
         }
     }
 
@@ -1286,9 +1291,9 @@ async function ensureProjectPage(isResume = false) {
     }
 
     // Every run must start from a fresh Flow project. If we are already in
-    // Flow, avoid reloading the site; use the visible app controls instead.
-    if (hasPromptEditor()) {
-        const back = findAction(["Go Back", "arrow_back"]);
+    // a project page, use the visible Home/Back button instead of reloading.
+    if (!isHomeUrl(location.href) && hasPromptEditor()) {
+        const back = findAction(["Home", "Go Back", "arrow_back", "หน้าแรก"]);
         if (back) {
             log("กลับไปหน้า Flow เพื่อกด New project...");
             back.scrollIntoView({ block: "center", inline: "center" });
@@ -1302,6 +1307,7 @@ async function ensureProjectPage(isResume = false) {
             log("❌ Google Flow ต้อง login Google ก่อน");
             return false;
         }
+        await ensureProjectsTabSelected();
         const action = findNewProjectButton();
         if (action) {
             const userInfo = extractFlowUserInfo(location.href);
@@ -1342,7 +1348,7 @@ async function prepareFreshProject() {
         throw new Error("Google Flow ต้อง login Google ก่อน");
     }
     if (isProjectUrl(location.href)) {
-        const back = findAction(["Go Back", "arrow_back"]);
+        const back = findAction(["Home", "Go Back", "arrow_back", "หน้าแรก"]);
         if (back) {
             log("กลับไปหน้า Flow เพื่อสร้าง New Project ใหม่...");
             back.scrollIntoView({ block: "center", inline: "center" });
@@ -1360,6 +1366,7 @@ async function prepareFreshProject() {
     }
 
     for (let i = 0; i < 40; i++) {
+        await ensureProjectsTabSelected();
         const action = findNewProjectButton();
         if (action) {
             const userInfo = extractFlowUserInfo(location.href);
@@ -1463,9 +1470,7 @@ async function uploadImages(dataUrls, waitMs = 400000, fallbackUrls = [], startF
             ? await injectFileViaFlowUploadMenu(files)
             : "same-batch-input";
         log(`ส่งรูปเข้า Google Flow ผ่าน ${uploadPath} แล้ว กำลังรอการ์ดสื่อ...`);
-
-        // ดีเลย์หลังอัปโหลดเพื่อเลียนแบบความเร็วคนจริงๆ
-        await sleep(1500 + Math.random() * 1500);
+        await sleep(350);
 
         if (startFrame) {
             const result = await chrome.runtime.sendMessage({ type: "FLOW_ATTACH_START_FRAME", payload: { fileName: file.name } });
@@ -1556,11 +1561,8 @@ async function uploadImages(dataUrls, waitMs = 400000, fallbackUrls = [], startF
             throw new Error(`อัปโหลดรูปที่ ${i + 1} ล้มเหลว (หมดเวลา)`);
         }
 
-        // ดีเลย์ระหว่างไฟล์ 2 ถึง 4 วินาที
         if (i < needed - 1) {
-            const stepDelay = 2000 + Math.random() * 2000;
-            log(`⏳ ดีเลย์สุ่มระหว่างภาพ ${Math.round(stepDelay)}ms...`);
-            await sleep(stepDelay);
+            await sleep(250);
         }
     }
     
@@ -1792,6 +1794,23 @@ async function selectAspectRatio(aspectRatio) {
         ? ["9:16", "VERTICAL", "PORTRAIT 9:16", "แนวตั้ง 9:16"]
         : [ratio];
 
+    // New Flow Image settings uses a dropdown button: button[aria-label^="Aspect ratio:"]
+    const aspectDropdown = [...document.querySelectorAll('button[aria-label^="Aspect ratio" i], button[aria-haspopup="menu"]')]
+        .find(btn => isVisible(btn) && /aspect\s*ratio|อัตราส่วน/i.test(`${btn.getAttribute("aria-label") || ""} ${btn.textContent || ""}`));
+    if (aspectDropdown) {
+        const currentLabel = `${aspectDropdown.getAttribute("aria-label") || ""} ${aspectDropdown.textContent || ""}`;
+        if (currentLabel.includes(ratio)) {
+            log(`✅ Aspect ratio ${ratio} ถูกเลือกอยู่แล้ว`);
+            return true;
+        }
+        await humanClick(aspectDropdown);
+        await sleep(450);
+        if (await clickMenuItemByText(labels)) {
+            log(`✅ เลือก aspect ratio ${ratio} จาก dropdown`);
+            return true;
+        }
+    }
+
     if (await clickMenuItemByText(labels)) {
         log(`✅ เลือก aspect ratio ${ratio}`);
         return true;
@@ -1848,14 +1867,18 @@ async function selectModel(modelKey, { allowPaidFallback = true } = {}) {
     }
     
     // ⚠️ เรียงจากเฉพาะเจาะจงกว่า → กว้างกว่า เพื่อป้องกัน "LITE" match "LITE [LOWER PRIORITY]"
+    // รองรับทั้งโมเดลรุ่นใหม่ (Nano Banana 3 / 2.1 / 2 Lite) และชื่อเก่าที่บันทึกไว้ (nano-banana-pro / nano-banana-2)
     const mapping = {
         "veo-3.1-lite-low-priority": ["VEO 3.1 - LITE [LOWER PRIORITY]", "VEO 3.1 \u2014 LITE [LOWER PRIORITY]", "LITE [LOWER PRIORITY]"],
         "veo-3.1-fast":              ["VEO 3.1 - FAST", "VEO 3.1 — FAST", "VEO 3.1 \u2014 FAST"],
         "veo-3.1-quality":           ["VEO 3.1 - QUALITY", "VEO 3.1 — QUALITY", "VEO 3.1 \u2014 QUALITY"],
         "veo-3.1-lite":              ["VEO 3.1 - LITE", "VEO 3.1 — LITE", "VEO 3.1 \u2014 LITE"],
         "omni-flash":                ["OMNI 1.2 FLASH", "OMNI FLASH 1.2"],
-        "nano-banana-pro":           ["NANO BANANA PRO", "BANANA PRO"],
-        "nano-banana-2":             ["NANO BANANA 2", "BANANA 2"]
+        "nano-banana-3":             ["NANO BANANA 3", "BANANA 3"],
+        "nano-banana-2.1":           ["NANO BANANA 2.1", "BANANA 2.1"],
+        "nano-banana-2-lite":        ["NANO BANANA 2 LITE", "BANANA 2 LITE"],
+        "nano-banana-pro":           ["NANO BANANA PRO", "BANANA PRO", "NANO BANANA 3", "NANO BANANA 2.1"],
+        "nano-banana-2":             ["NANO BANANA 2.1", "NANO BANANA 2", "BANANA 2", "NANO BANANA 2 LITE"]
     };
     
     const targets = mapping[modelKey] || [modelKey.toUpperCase()];
@@ -3553,15 +3576,10 @@ async function runPipeline(payload, runOptions = {}) {
         log("ตรวจหน้าโปรเจกต์ Google Flow...");
         const ok = await ensureProjectPage(Boolean(resumeState));
         if (!ok) throw new Error("ไม่สามารถเปิดหน้า project ได้ (ตรวจสอบว่า login Google แล้ว)");
-        await sleep(5000); // หน่วงเวลา 5 วินาทีหลังเข้าหน้าโปรเจกต์
         dismissIAgree();
         log("ตรวจหน้าต่างที่บังพื้นที่อัปโหลด...");
         await closeFlowPanels({ required: true });
-        await sleep(5000); // หน่วงเวลา 5 วินาที
-
-        // 2. ไม่กด filter ใดๆ ในแถบซ้าย (All Media เห็นทุกอย่าง) — อัปโหลดผ่านปุ่ม + ในช่อง prompt
-        await closeFlowPanels({ required: true });
-        await sleep(5000); // หน่วงเวลา 5 วินาที
+        await sleep(300);
 
         const resultPhase = phase === "combined" ? "image" : phase;
         const configBeforeUpload = Boolean(options.flowStartFrame && resultPhase === "video");

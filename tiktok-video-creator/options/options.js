@@ -27,8 +27,8 @@ async function loadOptions() {
 
   // Google Flow
   const flow = settings.flow || {};
-  setRadio("flow-video-model", flow.videoModel || "veo-3.1-lite-low-priority");
-  setSelectValue("flow-image-model", flow.imageModel || "nano-banana-pro");
+  setRadio("flow-video-model", flow.videoModel === "omni-flash" ? "omni-flash" : "veo-3.1-lite");
+  setSelectValue("flow-image-model", ["nano-banana-3", "nano-banana-2.1", "nano-banana-2-lite"].includes(flow.imageModel) ? flow.imageModel : (flow.imageModel === "nano-banana-2" ? "nano-banana-2.1" : "nano-banana-3"));
   setChecked("flow-auto-portrait", flow.autoPortrait !== false);
   setChecked("flow-reuse-tab", flow.reuseTab !== false);
   setChecked("flow-reuse-project", flow.reuseProject === true);
@@ -117,8 +117,8 @@ async function saveSettings() {
     focusTabs: getChecked("focus-tabs"),
 
     flow: {
-      videoModel: getRadio("flow-video-model") || "veo-3.1-lite-low-priority",
-      imageModel: getSelectValue("flow-image-model") || "nano-banana-pro",
+      videoModel: getRadio("flow-video-model") || "veo-3.1-lite",
+      imageModel: getSelectValue("flow-image-model") || "nano-banana-3",
       autoPortrait: getChecked("flow-auto-portrait"),
       reuseTab: getChecked("flow-reuse-tab"),
       reuseProject: getChecked("flow-reuse-project"),

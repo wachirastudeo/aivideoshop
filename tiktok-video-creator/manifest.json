@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "TikTok Video Creator",
   "description": "สร้าง prompt วิดีโอสินค้า TikTok, เปิด Google Flow, และจัดการผลลัพธ์จาก side panel",
-  "version": "1.5",
+  "version": "1.12",
   "permissions": [
     "storage",
     "sidePanel",
